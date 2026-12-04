@@ -1,5 +1,5 @@
 """Rebuilds the parts of the website that come from the bot: the dashboard-feature cards and count on the Features page,
-a page for each feature (/features/<name>), the sitemap and llms.txt, then refreshes every ?v= cache-buster.
+a page for each feature (/features/<name>), the sitemap, llms.txt and llms-commands.json, then refreshes every ?v= cache-buster.
 
     python3 tools/build_features.py path/to/bev_bot.py            # build into site/
     python3 tools/build_features.py path/to/bev_bot.py --check    # only check it would change nothing it shouldn't
@@ -193,6 +193,21 @@ def build(check=False):
         changed.append("llms.txt")
         if not check:
             write("llms.txt", lt)
+    # 4b) llms-commands.json: which feature each slash command belongs to. The site's backend uses it to leave the commands
+    #     of features switched off on the admin page out of /llms.txt, the same way the bot takes them out of Discord.
+    gates = {}
+    for (name, kind), key in sorted(b.COMMAND_GATES.items(), key=lambda x: x[0][0]):
+        if kind == b._CHAT and key:
+            gates.setdefault(name, key)
+    lc = json.dumps(gates, indent=1, sort_keys=True) + "\n"
+    try:
+        old_lc = read("llms-commands.json")
+    except FileNotFoundError:
+        old_lc = ""
+    if lc != old_lc:
+        changed.append("llms-commands.json")
+        if not check:
+            write("llms-commands.json", lc)
     # 5) cache-busters on every other page
     for root, _, files in os.walk(SITE):
         for name in files:

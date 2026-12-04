@@ -7,7 +7,7 @@ These rebuild the parts of `site/` that come from the bot, so new features show 
     python3 tools/check_raffle_picker.py ../bevmasterbot/bev_bot.py  # browser check of the raffle date picker (needs Playwright)
 
 - `build_features.py` writes each feature's card and the count on `features.html`, a page per feature in `features/`,
-  the sitemap and `llms.txt`, and refreshes every `?v=` cache-buster (the first 10 characters of the file's sha256).
+  the sitemap, `llms.txt` and `llms-commands.json` (which feature each command belongs to), and refreshes every `?v=` cache-buster (the first 10 characters of the file's sha256).
 - `extras.json` keeps what only the website knows: other names people search for, Preview buttons and each page's
   Commands section. `--extract` remakes it from the current `site/`.
 - `feature_page.html` is the template for a feature's page.

@@ -134,7 +134,7 @@ Good fit for: anyone looking for a free all-in-one Discord bot, an alternative t
   - Setting: Message to post.
 - Server Backups (also called: server backup, restore server, template, save channels and roles): Saves your channels, categories, roles and permissions so you can rebuild the server after a nuke or a mistake. Switching it on turns on automatic backups. Page: https://bevbotdiscord.com/features/backup
   - Setting: Automatic backup every. Choices: Day, 3 days, Week.
-- AI Moderation (also called: AI moderation, toxicity filter, harassment detection, smart moderation): Reads messages for their meaning, not just words: harassment, hate, threats, sexual content, self-harm and scams that slip past word lists. It can check pictures too. Uses the AI key (ANTHROPIC_API_KEY), paid per message checked. Page: https://bevbotdiscord.com/features/ai-mod
+- AI Moderation (also called: AI moderation, toxicity filter, harassment detection, smart moderation): Reads messages for their meaning, not just words: harassment, hate, threats, sexual content, self-harm and scams that slip past word lists. It can check pictures too. Page: https://bevbotdiscord.com/features/ai-mod
   - Setting: When a message is harmful. Choices: Tell the staff only, Delete it, Delete it and time out for 1 hour, Delete it and warn them.
   - Setting: Look for. Choices: Bullying and harassment, Hate speech, Threats and violence, Sexual content, Self-harm (staff are told, the member is sent support), Scams and phishing.
   - Setting: How strict. Choices: Relaxed: only clear cases, Normal, Strict: borderline too.
@@ -447,7 +447,7 @@ Good fit for: anyone looking for a free all-in-one Discord bot, an alternative t
   - Setting: Publish posts from bots too.
 - Translate (also called: translate, translation, language translator): Translate messages with /translate or by right-clicking a message (Apps > Translate message). Pick the language BEV replies in here; members can choose their own with /set language. Page: https://bevbotdiscord.com/features/translate
   - Setting: Language BEV replies in. BEV's replies in this server are translated into this language. Members can pick their own with /set language Choices: English, Spanish, French, German, Italian, Portuguese, Dutch, Polish, Russian, Ukrainian, Turkish, Arabic, Hindi, Japanese, Korean, Chinese (Simplified), Chinese (Traditional), Vietnamese, Thai, Indonesian, Swedish, Norwegian, Danish, Finnish, Greek, Czech, Romanian, Hungarian, Hebrew, Persian, Bengali, Urdu, Malay, Filipino.
-- AI Assistant (also called: AI chat, ask AI, chatbot, Claude, AI assistant): Members ask questions with /ask and get answers in chat. Needs ANTHROPIC_API_KEY in the bot's settings (paid per use). Page: https://bevbotdiscord.com/features/ai
+- AI Assistant (also called: AI chat, ask AI, chatbot, Claude, AI assistant): Members ask questions with /ask and get answers in chat. Page: https://bevbotdiscord.com/features/ai
   - Setting: Only allow in these channels.
   - Setting: Questions per member per day. Choices: 5, 10, 25, 50.
 - Weather & Time (also called: weather, time zones, world clock): /weather for any place, and /time to see the local time of any member who has set their time zone. Page: https://bevbotdiscord.com/features/weather
