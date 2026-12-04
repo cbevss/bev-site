@@ -357,12 +357,13 @@ async function logout(request, c, url, secure) {
 // Calls the bot's own API. The X-API-Key never leaves this file. Returns { status, data }.
 async function bot(c, path, init = {}) {
   if (!c.botApiBase || !c.botApiKey) return { status: 0, error: 'bot_not_configured' };
+  const { timeout, ...rest } = init;
   try {
     const r = await fetch(c.botApiBase + path, {
-      ...init,
+      ...rest,
       headers: { 'content-type': 'application/json', 'x-api-key': c.botApiKey },
       // A bot that has just restarted can take close to a minute to answer. The bot answers its own slow jobs by 45s.
-      signal: AbortSignal.timeout(60000),
+      signal: AbortSignal.timeout(timeout || 60000),
     });
     let data = null;
     try { data = await r.json(); } catch { data = null; }
@@ -1532,7 +1533,7 @@ async function adminApi(request, env, c, url, secure, s) {
   if (path.startsWith('/api/admin/alert')) return alertApi(request, c, s, path);
   if (path === '/api/admin/inbox') return json(await inboxState(env, c));
   if (path === '/api/admin/inbox/mark') return markInbox(request, env, s);
-  if (path === '/api/admin/features' || path === '/api/admin/features/set') return ownerFeatures(request, c, s, path);
+  if (path === '/api/admin/features' || path === '/api/admin/features/set') return ownerFeatures(request, env, c, s, path);
   if (path === '/api/admin/suggestions' || path === '/api/admin/suggestions/answer') return adminSuggestions(request, c, s, path);
   if (path === '/api/admin/support' || path === '/api/admin/support/act') return adminSupport(request, c, s, path);
   if (path === '/api/admin/admins') return changeAdmins(request, env, c, s);
@@ -1744,7 +1745,7 @@ function cleanOwnerFeatures(d) {
   };
 }
 
-async function ownerFeatures(request, c, s, path) {
+async function ownerFeatures(request, env, c, s, path) {
   let res;
   if (path === '/api/admin/features/set') {
     const body = await readJson(request, 40000);
@@ -1761,7 +1762,117 @@ async function ownerFeatures(request, c, s, path) {
   if (res.status === 404) return json({ error: 'bot_outdated' }, 501);
   if (res.status === 400) return json({ error: 'bad_request' }, 400);
   if (res.status !== 200 || !res.data) return json({ error: 'bot_error' }, 502);
-  return json(cleanOwnerFeatures(res.data));
+  const owner = cleanOwnerFeatures(res.data);
+  await rememberLlmsOff(env, owner);
+  return json(owner);
+}
+
+/* ---------- /llms.txt: what AI assistants read about BEV ----------
+   Features switched off on the admin page (off everywhere, or off everywhere except some servers) are left out, with
+   their slash commands (llms-commands.json says which feature each command belongs to), so AI assistants only describe
+   what everyone can use. The switched-off list is kept in the site database and checked with the bot every 10 minutes. */
+
+const LLMS_TTL = 10 * 60 * 1000;
+let llmsOff = { at: 0, keys: null };
+
+function offKeysOf(owner) {
+  return owner.features.filter((f) => f.mode !== 'on').map((f) => f.key).sort();
+}
+
+async function rememberLlmsOff(env, owner) {
+  const keys = offKeysOf(owner);
+  llmsOff = { at: Date.now(), keys };
+  const db = database(env);
+  if (!db) return;
+  try {
+    await ready(db);
+    await db.prepare('INSERT INTO site_settings (key, value, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4) '
+      + 'ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by')
+      .bind('llms_off', JSON.stringify({ keys }), Date.now(), 'BEV').run();
+  } catch { /* the next check tries again */ }
+}
+
+async function llmsOffKeys(env, c) {
+  if (llmsOff.keys && Date.now() - llmsOff.at < LLMS_TTL) return llmsOff.keys;
+  let stored = null;
+  const db = database(env);
+  if (db) {
+    try {
+      await ready(db);
+      const row = await db.prepare('SELECT value, updated_at FROM site_settings WHERE key = ?1').bind('llms_off').first();
+      const keys = row && JSON.parse(row.value).keys;
+      if (Array.isArray(keys)) stored = { at: Number(row.updated_at) || 0, keys: keys.map(String).filter((k) => KEY_RE.test(k)) };
+    } catch { stored = null; }
+  }
+  if (stored && Date.now() - stored.at < LLMS_TTL) {
+    llmsOff = stored;
+    return stored.keys;
+  }
+  // Older than 10 minutes (or never saved): ask the bot, but don't keep an AI assistant waiting for a sleepy bot.
+  const res = await bot(c, '/api/owner-features', { timeout: 8000 });
+  if (!res.error && res.status === 200 && res.data) {
+    await rememberLlmsOff(env, cleanOwnerFeatures(res.data));
+    return llmsOff.keys;
+  }
+  if (stored) return stored.keys;
+  return llmsOff.keys;                    // null: nothing known yet, so the file is served as it is
+}
+
+function filterLlms(text, offKeys, commandFeature) {
+  const off = new Set(offKeys);
+  const offPages = new Set(offKeys.map((k) => k.replace(/_/g, '-')));
+  const kept = [];
+  let skipping = false;
+  for (const line of text.split('\n')) {
+    if (skipping && line.startsWith('  ')) continue;           // that feature's settings
+    skipping = false;
+    const page = line.match(/^- .*Page: https:\/\/bevbotdiscord\.com\/features\/([\w-]+)\s*$/);
+    if (page && offPages.has(page[1])) { skipping = true; continue; }
+    const cmd = line.match(/^- \/([\w-]+):/);
+    if (cmd && Object.prototype.hasOwnProperty.call(commandFeature, cmd[1]) && off.has(commandFeature[cmd[1]])) continue;
+    kept.push(line);
+  }
+  // A ### group with nothing left under it goes too.
+  const out = [];
+  for (let i = 0; i < kept.length; i++) {
+    if (kept[i].startsWith('### ')) {
+      let j = i + 1;
+      while (j < kept.length && kept[j].trim() === '') j++;
+      if (j >= kept.length || /^#{2,3} /.test(kept[j])) { i = j - 1; continue; }
+    }
+    out.push(kept[i]);
+  }
+  let result = out.join('\n');
+  // Keep the counts in "Why BEV" true.
+  const fs = result.indexOf('\n## Features'), fe = result.indexOf('\n## ', fs + 5);
+  if (fs >= 0) {
+    const part = result.slice(fs, fe > fs ? fe : undefined);
+    const features = (part.match(/^- .*Page: https:\/\/bevbotdiscord\.com\/features\//gm) || []).length;
+    const commands = (result.match(/^- \/[\w-]+:/gm) || []).length;
+    result = result.replace(/\b\d+ features and \d+\+? slash commands\b/, `${features} features and ${commands} slash commands`);
+  }
+  return result;
+}
+
+async function llmsTxt(request, env, c) {
+  const url = new URL(request.url);
+  const plain = (p) => env.ASSETS.fetch(new Request(new URL(p, url), { method: 'GET' }));
+  const file = await plain('/llms.txt');
+  if (file.status !== 200) return file;
+  let text = await file.text();
+  const keys = await llmsOffKeys(env, c);
+  if (keys && keys.length) {
+    let commandFeature = {};
+    try {
+      const m = await plain('/llms-commands.json');
+      if (m.status === 200) commandFeature = await m.json();
+    } catch { commandFeature = {}; }
+    text = filterLlms(text, keys, commandFeature && typeof commandFeature === 'object' ? commandFeature : {});
+  } else {
+    text = filterLlms(text, [], {});
+  }
+  const headers = { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=300' };
+  return new Response(request.method === 'HEAD' ? null : text, { status: 200, headers });
 }
 
 /* ---------- suggestions for BEV: sent from /suggest or the website, answered by site admins ---------- */
@@ -2375,6 +2486,7 @@ export default {
       if (path === '/auth/login' && request.method === 'GET') return withSecurity(await login(c, url, secure));
       if (path === '/auth/callback' && request.method === 'GET') return withSecurity(await callback(request, c, url, secure));
       if (path === '/auth/logout' && request.method === 'POST') return withSecurity(await logout(request, c, url, secure));
+      if (path === '/llms.txt' && (request.method === 'GET' || request.method === 'HEAD')) return withSecurity(await llmsTxt(request, env, c));
       if (STATIC_FILE.test(path)) return env.ASSETS.fetch(request);
 
       const site = await loadSite(env);
