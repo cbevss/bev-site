@@ -1660,6 +1660,7 @@
     $('sgstate').textContent = n ? n + ' waiting' : 'All answered';
   }, function () { $('sgstate').textContent = 'Not available'; });
 
+  var RANK = { strong: 1, aggressive: 2, offensive: 3, threat: 4 };
   // Support chats: how many are waiting for someone. The chats themselves have their own page.
   call('/api/admin/support').then(function (res) {
     if (!res.ok) { $('spstate').textContent = res.data.error === 'bot_outdated' ? 'Bot needs updating' : 'Not available'; return; }
@@ -1668,6 +1669,19 @@
     $('spwait').className = 'jrn' + (n ? '' : ' zero');
     $('spwait').setAttribute('aria-label', n === 1 ? '1 waiting' : n + ' waiting');
     $('spstate').textContent = n ? n + ' waiting' : 'Nobody waiting';
+    // Chats where someone used strong, aggressive or offensive language: an alert at the top of the page.
+    var f = Number(res.data.flagged) || 0, alert = $('flagalert');
+    if (alert) {
+      alert.hidden = !f;
+      if (f) {
+        var worst = (res.data.tickets || []).filter(function (t) { return t.flag && !t.flag.reviewed; })
+          .map(function (t) { return t.flag; }).sort(function (a, b) { return RANK[b.level] - RANK[a.level]; })[0];
+        $('flagalerth').textContent = f === 1 ? '1 support chat needs a look' : f + ' support chats need a look';
+        $('flagalertt').textContent = worst ? worst.label + ': ' + worst.reason : 'Someone used strong, aggressive or offensive language.';
+        alert.className = 'flagalert lvl-' + (worst ? worst.level : 'aggressive');
+        $('spstate').textContent = f + ' flagged' + (n ? ' • ' + n + ' waiting' : '');
+      }
+    }
   }, function () { $('spstate').textContent = 'Not available'; });
 
   var resizeTimer = null;
@@ -1692,6 +1706,26 @@
     if (body) { o.method = 'POST'; o.headers['content-type'] = 'application/json'; o.body = JSON.stringify(body); }
     return fetch(path, o).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d || {} }; }); });
   }
+  // Ban an account: a reason and how long. Banned accounts can't sign in, are signed out everywhere and get an email.
+  function banBox(a, days, after) {
+    var box = el('div', 'acban');
+    if (a.ban) {
+      box.append(el('p', 'fhelp', '🔨 Banned ' + (a.ban.until ? 'until ' + new Date(a.ban.until).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'for good') +
+        (a.ban.by ? ' by ' + a.ban.by : '') + (a.ban.reason ? '. Reason: ' + a.ban.reason : '.')));
+      var un = el('button', 'mini', 'Lift the ban'); un.type = 'button';
+      un.addEventListener('click', function () {
+        if (!confirm('Lift the ban on @' + a.username + '?')) return;
+        call('/api/admin/accounts/act', { id: a.id, action: 'unban' }).then(function (res) { if (res.ok) after(); else state.textContent = 'That didn\'t work'; });
+      });
+      box.append(un);
+      return box;
+    }
+    var det = el('details', 'fset');
+    det.append(el('summary', null, '🔨 Ban this account'));
+    det.append(window.BEVBan.form({ target: { id: a.id }, name: '@' + a.username, emailed: !!a.email, onDone: function () { window.setTimeout(after, 1200); } }));
+    box.append(det);
+    return box;
+  }
   var WORDS = { disable: 'Switch off', enable: 'Switch on', signout: 'Sign out everywhere', clear_profile: 'Clear profile', clear_avatar: 'Remove picture', clear_banner: 'Remove banner' };
   function load() {
     state.textContent = 'Loading…';
@@ -1707,6 +1741,7 @@
         var link = el('a', 'notr', a.display_name + ' (@' + a.username + ')'); link.href = '/u/' + a.username; link.target = '_blank';
         top.append(link);
         if (a.disabled) top.append(el('span', 'acpill no', 'Switched off'));
+        if (a.ban) top.append(el('span', 'acpill no', '🔨 Banned ' + (a.ban.until ? 'until ' + day(a.ban.until) : 'for good')));
         info.append(top, el('span', 'acsub', [a.email + (a.email_verified ? ' ✓' : ''), a.discord ? 'Discord @' + (a.discord.username || a.discord.id) : 'no Discord',
           'made ' + day(a.created), 'last sign-in ' + day(a.last_login), a.two_step ? 'two-step on' : '', a.public ? 'public' : 'private'].filter(Boolean).join(' • ')));
         li.append(info);
@@ -1723,6 +1758,7 @@
           acts.append(b);
         });
         li.append(acts);
+        li.append(banBox(a, r.data.ban_days || [1, 3, 7, 30, 90, 365, 0], load));
         // Badges the BEV team gives by hand
         var give = el('div', 'acrow');
         var have = a.granted || [];

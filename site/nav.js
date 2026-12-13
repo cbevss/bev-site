@@ -172,14 +172,22 @@
     box.classList.add('acctwrap');
 
     var items = function () { return [].slice.call(menu.querySelectorAll('.amitem')).filter(function (x) { return !x.hidden; }); };
+    // The menu is placed against the window (not inside the header, which cuts off anything that sticks out of it),
+    // under the picture, right edges lined up, and always fully on screen.
+    function place() {
+      var b = btn.getBoundingClientRect(), vw = doc.documentElement.clientWidth;
+      var w = menu.offsetWidth || 240;
+      var left = Math.min(Math.max(8, b.right - w), vw - w - 8);
+      menu.style.left = Math.max(8, left) + 'px';
+      menu.style.top = (b.bottom + 10) + 'px';
+      menu.style.maxHeight = Math.max(160, root.innerHeight - b.bottom - 20) + 'px';
+    }
+    root.addEventListener('resize', function () { if (!menu.hidden) place(); });
+    root.addEventListener('scroll', function () { if (!menu.hidden) place(); }, { passive: true });
     function open(focusFirst) {
       menu.hidden = false;
       btn.setAttribute('aria-expanded', 'true');
-      // Keep the whole menu on screen (on phones the button can sit near either edge).
-      menu.style.marginRight = '';
-      var r = menu.getBoundingClientRect(), vw = doc.documentElement.clientWidth, dx = 0;
-      if (r.left < 8) dx = 8 - r.left; else if (r.right > vw - 8) dx = (vw - 8) - r.right;
-      if (dx) menu.style.marginRight = (-dx) + 'px';
+      place();
       if (focusFirst) { var f = items()[0]; if (f) f.focus(); }
     }
     function close(back) {

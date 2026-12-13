@@ -52,6 +52,10 @@
   function errorText(r) {
     var e = r && r.data && r.data.error;
     if (e === 'password_breached' && r.data.count) return 'That password has appeared in ' + Number(r.data.count).toLocaleString() + ' data breaches, so it isn’t safe. Pick a different one.';
+    if (e === 'account_banned') {
+      return 'This account is banned ' + (r.data.until ? 'until ' + new Date(r.data.until).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' }) : 'for good') + '.' +
+        (r.data.reason ? ' Reason: ' + r.data.reason : '') + ' Email bevbotsupport@gmail.com if you think that’s a mistake.';
+    }
     if (e === 'username_too_soon' && r.data.next) return 'You can change your username again on ' + new Date(r.data.next).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) + '.';
     return ERRORS[e] || (r && r.status === 0 ? ERRORS.network : 'Something went wrong. Try again.');
   }

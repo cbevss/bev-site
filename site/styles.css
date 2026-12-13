@@ -2210,7 +2210,7 @@ html.langlock,html.langlock body{overflow:hidden;overscroll-behavior:none}
 .acctpic:hover,.acctpic[aria-expanded="true"]{box-shadow:0 0 22px var(--glow);border-color:#fff}
 .acctpic:focus-visible{outline:2px solid var(--ac2);outline-offset:3px}
 .acctpic .av{width:36px;height:36px;font-size:16px}
-.acctmenu{position:absolute;right:0;top:calc(100% + 10px);z-index:1000;width:240px;padding:6px;border:1px solid var(--line);border-radius:14px;
+.acctmenu{position:fixed;z-index:1000;overflow-y:auto;width:240px;padding:6px;border:1px solid var(--line);border-radius:14px;
   background:#0B1020;box-shadow:0 16px 40px rgba(0,0,0,.55);animation:amin .14s ease-out}
 .acctmenu[hidden]{display:none}
 @keyframes amin{from{opacity:0;translate:0 -4px}to{opacity:1;translate:0 0}}
@@ -2219,11 +2219,39 @@ html.langlock,html.langlock body{overflow:hidden;overscroll-behavior:none}
 .amwho b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
 .amhandle{color:var(--mut);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .amitem{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:0 10px;border:0;border-radius:9px;background:none;color:#fff;
-  font:600 14.5px/1 inherit;font-family:inherit;text-align:left;text-decoration:none;cursor:pointer}
+  font-family:inherit;font-size:15px;font-weight:600;line-height:1.2;text-align:left;text-decoration:none;cursor:pointer}
 .amitem:hover,.amitem:focus{background:rgba(255,255,255,.08);outline:none}
 .amitem:focus-visible{box-shadow:inset 0 0 0 2px var(--ac2)}
 .amicon{width:20px;text-align:center}
 .amout{color:#FCA5A5}.amout:hover,.amout:focus{background:rgba(239,68,68,.15)}
 .amout:disabled{opacity:.6;cursor:progress}
 .amline{border:0;border-top:1px solid var(--line);margin:4px 0}
-@media (max-width:760px){.navbtns .acct.acctwrap{grid-column:auto;justify-self:end}.acctmenu{right:0}}
+@media (max-width:760px){.navbtns .acct.acctwrap{grid-column:auto;justify-self:end}}
+/* flagged support chats */
+.flagalert{display:flex;align-items:center;gap:14px;margin:0 0 22px;padding:14px 18px;border-radius:14px;border:1px solid #F59E0B;background:rgba(245,158,11,.12);color:#fff;text-decoration:none}
+.flagalert[hidden]{display:none}
+.flagalert.lvl-offensive,.flagalert.lvl-threat{border-color:#EF4444;background:rgba(239,68,68,.14)}
+.flagalert:hover,.flagalert:focus-visible{background:rgba(239,68,68,.2)}
+.flagalert .faic{font-size:24px}
+.flagalert>span:nth-child(2){display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.flagalert .fago{font-weight:700;white-space:nowrap}
+.flagchip{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(245,158,11,.2);color:#FCD34D;border:1px solid #F59E0B}
+.flagchip.lvl-offensive,.flagchip.lvl-threat{background:rgba(239,68,68,.2);color:#FCA5A5;border-color:#EF4444}
+.flagchip.lvl-strong{background:rgba(250,204,21,.12);color:#FDE68A;border-color:#CA8A04}
+.flagchip.done{background:rgba(255,255,255,.06);color:var(--mut);border-color:var(--line)}
+.bcmsg.flagged .bcbub{box-shadow:0 0 0 2px #EF4444}
+.bcflag{display:block;margin-top:4px;font-size:12px;font-weight:700;color:#FCA5A5}
+.flagbox{margin:10px 0;padding:10px 12px;border-radius:10px;border:1px solid #EF4444;background:rgba(239,68,68,.1)}
+.acban{margin-top:8px}
+.acitem>.acrow{flex:0 1 auto;flex-direction:row;flex-wrap:wrap;gap:6px}
+.acitem>.acban,.acitem>details{flex:1 1 100%}
+.acitem>.acban{flex-direction:column;align-items:flex-start}
+/* the ban form on the admin pages */
+.banform{display:flex;flex-direction:column;gap:14px;margin-top:12px;max-width:640px}
+.banform .field{max-width:none;flex:none}
+.banlen{flex-wrap:wrap;border-radius:18px;row-gap:2px}
+.banlen button[aria-checked="true"]{background:#DC2626;color:#fff}
+.banlen button:focus-visible{outline:2px solid var(--ac2);outline-offset:1px}
+.banrow{display:flex;gap:10px;flex-wrap:wrap}
+.banrow .act{width:auto;min-width:160px}
+.banform .fnote{margin:0}

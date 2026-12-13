@@ -18,7 +18,9 @@
   function signIn() {
     var form = $('sform'), step2 = $('s2'), msg = $('smsg'), msg2 = $('s2msg');
     var ticket = null, methods = [];
-    if (params.get('error') && SIGNIN_ERRORS[params.get('error')]) A.note(msg, SIGNIN_ERRORS[params.get('error')], false);
+    if (params.get('error') === 'banned') {
+      A.note(msg, A.errorText({ data: { error: 'account_banned', until: Number(params.get('until')) || null, reason: (params.get('reason') || '').slice(0, 300) || null } }), false);
+    } else if (params.get('error') && SIGNIN_ERRORS[params.get('error')]) A.note(msg, SIGNIN_ERRORS[params.get('error')], false);
     A.showToggle($('spw'), $('spwshow'));
     var discord = $('sdiscord');
     if (discord && A.back()) discord.href = '/auth/login?next=' + encodeURIComponent(A.back());

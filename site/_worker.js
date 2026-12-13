@@ -2009,13 +2009,23 @@ function cleanTicket(t, admin, me) {
     status: SUPPORT_STATUS.has(t.status) ? t.status : 'bot', created: Number(t.created) || 0, updated: Number(t.updated) || 0,
     with: t.with === 'Support Agent' ? 'Support Agent' : 'BEV',
     messages: (Array.isArray(t.messages) ? t.messages : []).slice(-300).filter(m => m && SUPPORT_WHO.has(m.who) && (admin || m.who !== 'note'))
-      .map(m => Object.assign({ id: Number(m.id) || 0, who: m.who, text: str(m.text, 4000), at: Number(m.at) || 0 }, admin && m.agent ? { agent: str(m.agent, 80) } : {})),
+      .map(m => Object.assign({ id: Number(m.id) || 0, who: m.who, text: str(m.text, 4000), at: Number(m.at) || 0 }, admin && m.agent ? { agent: str(m.agent, 80) } : {},
+        admin && cleanFlag(m.flag, false) ? { flag: cleanFlag(m.flag, false) } : {})),
   };
   if (admin) Object.assign(out, {
     user_id: ID_RE.test(String(t.user_id)) ? String(t.user_id) : '', username: str(t.username, 64), display: str(t.display, 64),
     avatar: typeof t.avatar === 'string' && /^https:\/\/cdn\.discordapp\.com\//.test(t.avatar) ? t.avatar.slice(0, 300) : null,
     agent: str(t.agent, 80) || null, agent_is_me: !!me && t.status === 'agent' && String(t.agent_id || '') === me, escalated: Number(t.escalated) || null, closed_by: str(t.closed_by, 80) || null,
+    flag: cleanFlag(t.flag, true),
   });
+  return out;
+}
+
+const FLAG_LEVELS = new Set(['strong', 'aggressive', 'offensive', 'threat']);
+function cleanFlag(f, whole) {
+  if (!f || typeof f !== 'object' || !FLAG_LEVELS.has(f.level)) return null;
+  const out = { level: f.level, label: str(f.label, 60), reason: str(f.reason, 200) };
+  if (whole) Object.assign(out, { at: Number(f.at) || 0, reviewed: Number(f.reviewed) || null, count: Number(f.count) || 0 });
   return out;
 }
 
@@ -2075,14 +2085,14 @@ async function adminSupport(request, c, s, path) {
   let res;
   if (path === '/api/admin/support/act') {
     const body = await readJson(request, 6000);
-    if (!body || !Number.isInteger(body.id) || !['accept', 'reply', 'note', 'close'].includes(body.action)) return json({ error: 'bad_request' }, 400);
+    if (!body || !Number.isInteger(body.id) || !['accept', 'reply', 'note', 'close', 'reviewed'].includes(body.action)) return json({ error: 'bad_request' }, 400);
     res = await bot(c, '/api/site-support/admin/act', { method: 'POST', body: JSON.stringify({
       id: body.id, action: body.action, text: str(body.text, 2000), by: s.session.user.name, by_id: String(s.session.user.id) }) });
     return supportError(res) || json({ ticket: cleanTicket(res.data.ticket, true, String(s.session.user.id)) });
   }
   res = await bot(c, '/api/site-support/admin');
   return supportError(res) || json({ tickets: (Array.isArray(res.data.tickets) ? res.data.tickets : []).slice(0, 200).map(t => cleanTicket(t, true, String(s.session.user.id))),
-                                     waiting: Number(res.data.waiting) || 0 });
+                                     waiting: Number(res.data.waiting) || 0, flagged: Number(res.data.flagged) || 0 });
 }
 
 /* ---------- 4.64: Premium. Built and ready, but off until BEV's owner switches it on from /admin ---------- */
@@ -2567,7 +2577,9 @@ async function accountDb(env) {
       db.prepare('CREATE INDEX IF NOT EXISTS account_events_account ON account_events (account_id, at)'),
       db.prepare('CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, n INTEGER NOT NULL, reset INTEGER NOT NULL)'),
     ]);
-    try { await db.prepare('ALTER TABLE accounts ADD COLUMN granted TEXT').run(); } catch { /* already there */ }
+    for (const col of ['granted TEXT', 'ban_until INTEGER', 'ban_reason TEXT', 'banned_at INTEGER', 'banned_by TEXT']) {
+      try { await db.prepare('ALTER TABLE accounts ADD COLUMN ' + col).run(); } catch { /* already there */ }
+    }
     accountSchemaReady = true;
   }
   databaseForBadges = db;
@@ -3005,7 +3017,7 @@ async function readAccount(request, env, c, secure) {
   if (!db) return null;
   const row = await db.prepare('SELECT s.id AS sid, s.sudo_until, s.last_seen AS seen, s.expires AS sexp, a.* FROM account_sessions s JOIN accounts a ON a.id = s.account_id WHERE s.id = ?')
     .bind(v.sid).first();
-  if (!row || row.sexp < Date.now() || row.disabled) return null;
+  if (!row || row.sexp < Date.now() || row.disabled || banActive(row)) return null;
   if (Date.now() - row.seen > 5 * 60 * 1000) {
     try { await db.prepare('UPDATE account_sessions SET last_seen = ? WHERE id = ?').bind(Date.now(), row.sid).run(); } catch { /* fine */ }
   }
@@ -3069,6 +3081,14 @@ const imageUrl = (kind, account) => {
 function discordAvatarUrl(user, size = 128) {
   if (!user || !ID_RE.test(String(user.id)) || typeof user.avatar !== 'string' || !/^(a_)?[0-9a-f]{32}$/.test(user.avatar)) return null;
   return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=${size}`;
+}
+
+// With no picture of their own, an account shows its linked Discord picture (animated ones stay animated), like the top bar does.
+function fallbackPicture(account) {
+  let du = null;
+  try { du = account.discord ? JSON.parse(account.discord) : null; } catch { du = null; }
+  const url = discordAvatarUrl(du, 256);
+  return url && /^a_/.test(String(du.avatar)) ? url.replace('.png?', '.gif?') : url;
 }
 
 function profileOf(account) {
@@ -3266,7 +3286,7 @@ async function accountSelf(env, c, account, request) {
     account: {
       id: account.id, username: account.username, display_name: account.display_name, email: account.email, email_verified: !!account.email_verified,
       created: account.created, lang: account.lang || null, public: !!account.public, profile: profileOf(account),
-      avatar: imageUrl('a', account), banner: imageUrl('b', account), views: account.views || 0,
+      avatar: imageUrl('a', account), avatar_fallback: fallbackPicture(account), banner: imageUrl('b', account), views: account.views || 0,
       username_next: (account.username_at || 0) + USERNAME_EVERY, has_password: !!account.pw, login_alerts: !!account.login_alerts,
       two_factor: { totp: !!account.totp, email: !!account.email_2fa, recovery_left: account.totp ? JSON.parse(account.recovery || '[]').length : 0 },
       passkeys: (keys.results || []).map((k) => ({ id: k.id, name: k.name || 'Passkey', created: k.created, last_used: k.last_used || null })),
@@ -3299,6 +3319,8 @@ async function profilePublic(env, c, account, viewer) {
     badges: p.show.badges ? badgesOf(badgeCatalog(account, c, p.show.servers ? servers : await ownedServers(c, account), await badgeFacts(account))) : [],
     servers, featured: servers.find((s) => s.id === p.featured) || null,
     discord: p.show.discord && discordUser ? { username: discordUser.username, name: discordUser.name, avatar: discordAvatarUrl(discordUser, 64) } : null,
+    // Only falls back to the Discord picture when the profile already shows the linked Discord account.
+    avatar: base.avatar || (p.show.discord ? fallbackPicture(account) : null),
   };
 }
 
@@ -3359,8 +3381,13 @@ async function passkeyCount(db, accountId) {
 }
 
 // After the first step: signed straight in, or a ticket for the second step.
+// A banned account can't sign in, and its sessions stop working, until the ban ends (or for good).
+function banActive(a) { return !!(a && a.ban_until && a.ban_until > Date.now()); }
+function banReply(a) { return json({ error: 'account_banned', reason: a.ban_reason || null, until: a.ban_until >= BAN_FOREVER ? null : a.ban_until }, 403); }
+
 async function afterFirstStep(env, c, db, request, account, method, secure, back) {
   if (account.disabled) return json({ error: 'account_disabled' }, 403);
+  if (banActive(account)) return banReply(account);
   const methods = twoStepMethods(account, method === 'passkey' ? 0 : await passkeyCount(db, account.id));
   if (methods.length && method !== 'passkey') {
     const ticket = await seal({ k: '2fa', a: account.id, m: method, exp: Date.now() + 10 * 60 * 1000, back }, vaultSecret(c));
@@ -3376,6 +3403,7 @@ function maskEmail(email) {
 }
 
 async function finishSignIn(env, c, db, request, account, method, secure, back, ctx) {
+  if (banActive(account)) return banReply(account);
   const cookies = await createAccountSession(db, c, request, account, method, secure);
   await logEvent(db, account.id, 'sign_in', method, request);
   const linked = await linkPending(env, c, db, request, account, secure);
@@ -3436,7 +3464,7 @@ async function accountApi(request, env, c, url, secure, s, ctx) {
   if (path === '/api/profile' && !post) {
     const name = cleanUsername(url.searchParams.get('u'));
     const account = name ? await accountBy(db, 'username_lc', name) : null;
-    if (!account || account.disabled) return json({ error: 'not_found' }, 404);
+    if (!account || account.disabled || banActive(account)) return json({ error: 'not_found' }, 404);
     if ((!me || me.id !== account.id) && account.public && !(await limited(db, `view:${account.id}:${ip}`, 1, 6 * 3600))) {
       await db.prepare('UPDATE accounts SET views = views + 1 WHERE id = ?').bind(account.id).run();
       account.views = (account.views || 0) + 1;
@@ -3914,6 +3942,12 @@ async function discordArrived(env, c, request, url, secure, purpose, back, user,
   }
   if (owner) {
     if (owner.disabled) return redirect('/login?error=disabled');
+    if (banActive(owner)) {
+      const q = new URLSearchParams({ error: 'banned' });
+      if (owner.ban_until < BAN_FOREVER) q.set('until', String(owner.ban_until));
+      if (owner.ban_reason) q.set('reason', owner.ban_reason);
+      return redirect('/login?' + q.toString());
+    }
     await saveDiscordLink(db, c, owner.id, user, token);    // fresh tokens
     const methods = twoStepMethods(owner, await passkeyCount(db, owner.id));
     if (methods.length) {
@@ -3951,10 +3985,10 @@ async function ownerProfiles(env, ownerIds) {
   if (!db || !ids.length) return out;
   for (let i = 0; i < ids.length; i += 90) {
     const part = ids.slice(i, i + 90);
-    const rows = await db.prepare(`SELECT id, username, display_name, avatar_v, discord_id, public, disabled FROM accounts WHERE discord_id IN (${part.map(() => '?').join(',')})`)
+    const rows = await db.prepare(`SELECT id, username, display_name, avatar_v, discord_id, public, disabled, ban_until FROM accounts WHERE discord_id IN (${part.map(() => '?').join(',')})`)
       .bind(...part).all();
     for (const a of rows.results || []) {
-      if (a.disabled || !a.public) continue;
+      if (a.disabled || banActive(a) || !a.public) continue;
       out.set(String(a.discord_id), { username: a.username, display_name: a.display_name, avatar: a.avatar_v ? `/img/a/${a.id}?v=${a.avatar_v}` : null });
     }
   }
@@ -3972,7 +4006,10 @@ async function accountsByDiscord(env, ids) {
   return out;
 }
 
-const ADMIN_ACCOUNT_ACTIONS = ['disable', 'enable', 'signout', 'clear_profile', 'clear_avatar', 'clear_banner', 'grant_badge', 'revoke_badge'];
+const ADMIN_ACCOUNT_ACTIONS = ['disable', 'enable', 'signout', 'clear_profile', 'clear_avatar', 'clear_banner', 'grant_badge', 'revoke_badge', 'ban', 'unban'];
+// Ban lengths an admin can pick, in days (0 = for good).
+const BAN_DAYS = [1, 3, 7, 30, 90, 365, 0];
+const BAN_FOREVER = 253402300799000;   // the last moment of the year 9999
 
 async function adminAccounts(request, env, c, url, s) {
   const db = await accountDb(env);
@@ -3983,19 +4020,51 @@ async function adminAccounts(request, env, c, url, s) {
     const rows = q
       ? await db.prepare('SELECT * FROM accounts WHERE username_lc LIKE ?1 OR email_lc LIKE ?1 OR lower(display_name) LIKE ?1 OR discord_id = ?2 ORDER BY created DESC LIMIT 50').bind('%' + q.replace(/[%_]/g, '') + '%', q).all()
       : await db.prepare('SELECT * FROM accounts ORDER BY created DESC LIMIT 50').all();
-    return json({ total: total ? total.n : 0, grantable: GRANTED_BADGES.map(([key, icon, name]) => ({ key, icon, name })), accounts: (rows.results || []).map((a) => {
+    return json({ total: total ? total.n : 0, ban_days: BAN_DAYS, grantable: GRANTED_BADGES.map(([key, icon, name]) => ({ key, icon, name })), accounts: (rows.results || []).map((a) => {
       let du = null;
       try { du = a.discord ? JSON.parse(a.discord) : null; } catch { du = null; }
       return { id: a.id, username: a.username, display_name: a.display_name, email: maskEmail(a.email), email_verified: !!a.email_verified, created: a.created,
         last_login: a.last_login || null, public: !!a.public, disabled: !!a.disabled, two_step: !!(a.totp || a.email_2fa), avatar: imageUrl('a', a), granted: grantedOf(a),
+        ban: banActive(a) ? { reason: a.ban_reason || null, until: a.ban_until >= BAN_FOREVER ? null : a.ban_until, at: a.banned_at || null, by: a.banned_by || null } : null,
         discord: du ? { id: du.id, username: du.username } : null };
     }) });
   }
   if (!(c.mainAdminIds || c.adminIds).includes(String(s.session.user.id))) return json({ error: 'need_main_admin' }, 403);
   const body = (await readJson(request, 2000)) || {};
   const action = String(body.action || '');
-  const target = await accountBy(db, 'id', String(body.id || ''));
-  if (!target || !ADMIN_ACCOUNT_ACTIONS.includes(action)) return json({ error: 'bad_request' }, 400);
+  // From a support chat the account is found by its linked Discord account.
+  const target = body.discord_id && ID_RE.test(String(body.discord_id)) ? await accountBy(db, 'discord_id', String(body.discord_id))
+    : await accountBy(db, 'id', String(body.id || ''));
+  if (!ADMIN_ACCOUNT_ACTIONS.includes(action)) return json({ error: 'bad_request' }, 400);
+  if (!target) return json({ error: body.discord_id ? 'no_account_for_discord' : 'bad_request' }, body.discord_id ? 404 : 400);
+  if (action === 'ban') {
+    if (String(target.discord_id || '') === String(s.session.user.id)) return json({ error: 'not_yourself' }, 400);
+    if ((c.mainAdminIds || []).includes(String(target.discord_id || ''))) return json({ error: 'not_main_admin' }, 400);
+    const days = Number(body.days);
+    if (!BAN_DAYS.includes(days)) return json({ error: 'bad_request' }, 400);
+    const reason = cleanText(body.reason, 300) || null;
+    const until = days === 0 ? BAN_FOREVER : Date.now() + days * DAY_MS;
+    await db.batch([
+      db.prepare('UPDATE accounts SET ban_until = ?, ban_reason = ?, banned_at = ?, banned_by = ? WHERE id = ?').bind(until, reason, Date.now(), String(s.session.user.name || ''), target.id),
+      db.prepare('DELETE FROM account_sessions WHERE account_id = ?').bind(target.id),
+    ]);
+    await logEvent(db, target.id, 'admin_ban', (days ? `${days} day${days === 1 ? '' : 's'}` : 'for good') + (reason ? `: ${reason}` : ''), null);
+    if (target.email && target.email_verified) {
+      const when = days ? 'until ' + new Date(until).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' }) + ' (UK time)' : 'for good';
+      try {
+        await sendEmail(env, target.email, 'Your BEV account has been banned', 'Your BEV account has been banned',
+          [`Hi ${esc(target.display_name)},`, `The BEV team has banned your account <b>@${esc(target.username)}</b> ${esc(when)}.`,
+           reason ? `Reason: ${esc(reason)}` : '', 'While it is banned you can’t sign in to the BEV website or use the dashboard. Your Discord servers are not affected.',
+           'If you think this is a mistake, email bevbotsupport@gmail.com.'].filter(Boolean));
+      } catch { /* the ban still stands */ }
+    }
+    return json({ ok: true });
+  }
+  if (action === 'unban') {
+    await db.prepare('UPDATE accounts SET ban_until = NULL, ban_reason = NULL, banned_at = NULL, banned_by = NULL WHERE id = ?').bind(target.id).run();
+    await logEvent(db, target.id, 'admin_unban', `by a site admin (${s.session.user.name})`, null);
+    return json({ ok: true });
+  }
   if (action === 'grant_badge' || action === 'revoke_badge') {
     const badge = String(body.badge || '');
     if (!GRANTED_KEYS.has(badge)) return json({ error: 'bad_request' }, 400);
