@@ -2180,3 +2180,50 @@ html.langlock,html.langlock body{overflow:hidden;overscroll-behavior:none}
 .acauth .accode,.acsec .accode{max-width:260px;font-size:24px;letter-spacing:.3em;text-align:center}
 .acstack>.mini{align-self:flex-start}
 .acpw,.acat,.acmeter,.acstatus,.acsecret{width:100%}
+/* badges: Discord-style icons with a label on hover, focus or tap */
+.bdg{position:relative;display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;font-size:19px;line-height:1;cursor:default;
+  background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);outline:none;transition:transform .15s}
+.bdg:hover,.bdg:focus-visible{transform:translateY(-2px)}
+.bdg:focus-visible{box-shadow:0 0 0 2px var(--ac2)}
+.bdg.g-team{background:rgba(245,158,11,.18);border-color:#F59E0B}.bdg.g-special{background:rgba(168,85,247,.18);border-color:#A855F7}
+.bdg.g-first{background:rgba(234,179,8,.16);border-color:#CA8A04}.bdg.g-age{background:rgba(34,197,94,.14);border-color:#16A34A}
+.bdg.g-community{background:rgba(59,130,246,.16);border-color:#3B82F6}.bdg.g-security{background:rgba(16,185,129,.14);border-color:#10B981}
+.bdg.g-popular{background:rgba(244,63,94,.14);border-color:#F43F5E}.bdg.g-profile{background:rgba(14,165,233,.14);border-color:#0EA5E9}
+.bdg.locked{filter:grayscale(1);opacity:.45}
+.bdg::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:max-content;max-width:240px;
+  padding:7px 10px;border-radius:8px;background:#0B1020;border:1px solid var(--line);color:#fff;font:600 13px/1.35 'Instrument Sans',system-ui,sans-serif;
+  text-align:center;white-space:normal;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .12s;z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.bdg:hover::after,.bdg:focus::after{opacity:1;visibility:visible}
+.pfbadges,.acbadges{gap:8px}
+.bdggroup{margin:14px 0 6px;font-size:14px;color:var(--mut);text-transform:uppercase;letter-spacing:.08em}
+.bdglist{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px}
+.bdgrow{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:rgba(4,6,12,.5)}
+.bdgrow>div{display:flex;flex-direction:column;min-width:0}
+.bdgrow:not(.got) b{color:var(--mut)}
+.bdgall{width:100%}
+.accbadges{width:100%}
+.accbadges .mini.on{background:rgba(168,85,247,.25);border-color:#A855F7}
+/* account button: just the profile picture, with a small menu */
+.acct.acctwrap{position:relative;padding:0;border:0;background:none;min-height:0}
+.acctpic{display:inline-grid;place-items:center;width:46px;height:46px;padding:0;border:2px solid var(--ac2);border-radius:50%;background:rgba(9,15,32,.6);cursor:pointer;
+  transition:box-shadow .2s,transform .2s,border-color .2s}
+.acctpic:hover,.acctpic[aria-expanded="true"]{box-shadow:0 0 22px var(--glow);border-color:#fff}
+.acctpic:focus-visible{outline:2px solid var(--ac2);outline-offset:3px}
+.acctpic .av{width:36px;height:36px;font-size:16px}
+.acctmenu{position:absolute;right:0;top:calc(100% + 10px);z-index:1000;width:240px;padding:6px;border:1px solid var(--line);border-radius:14px;
+  background:#0B1020;box-shadow:0 16px 40px rgba(0,0,0,.55);animation:amin .14s ease-out}
+.acctmenu[hidden]{display:none}
+@keyframes amin{from{opacity:0;translate:0 -4px}to{opacity:1;translate:0 0}}
+.amhead{padding:8px 10px 10px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.amwho{display:flex;flex-direction:column;min-width:0}
+.amwho b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.amhandle{color:var(--mut);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.amitem{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:0 10px;border:0;border-radius:9px;background:none;color:#fff;
+  font:600 14.5px/1 inherit;font-family:inherit;text-align:left;text-decoration:none;cursor:pointer}
+.amitem:hover,.amitem:focus{background:rgba(255,255,255,.08);outline:none}
+.amitem:focus-visible{box-shadow:inset 0 0 0 2px var(--ac2)}
+.amicon{width:20px;text-align:center}
+.amout{color:#FCA5A5}.amout:hover,.amout:focus{background:rgba(239,68,68,.15)}
+.amout:disabled{opacity:.6;cursor:progress}
+.amline{border:0;border-top:1px solid var(--line);margin:4px 0}
+@media (max-width:760px){.navbtns .acct.acctwrap{grid-column:auto;justify-self:end}.acctmenu{right:0}}

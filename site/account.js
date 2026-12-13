@@ -12,7 +12,7 @@
     passkey_added: '🔐 Passkey added', passkey_removed: '🔐 Passkey removed', discord_linked: '🔗 Discord linked', discord_unlinked: '🔗 Discord unlinked',
     signed_out_device: '🚪 Signed out a device', admin_disable: '⛔ Switched off by the BEV team', admin_enable: '✅ Switched back on by the BEV team',
     admin_signout: '🚪 Signed out by the BEV team', admin_clear_profile: '🧹 Profile cleared by the BEV team', admin_clear_avatar: '🧹 Picture removed by the BEV team',
-    admin_clear_banner: '🧹 Banner removed by the BEV team' };
+    admin_clear_banner: '🧹 Banner removed by the BEV team', badge_given: '🏅 Badge given by the BEV team', badge_taken: '🏅 Badge taken away by the BEV team' };
   var METHODS = { password: 'Password', passkey: 'Passkey', discord: 'Discord', totp: 'Password + app code', recovery: 'Password + recovery code', email: 'Password + email code' };
 
   function when(t) { return t ? new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'never'; }
@@ -50,7 +50,8 @@
     $('acav').replaceWith(fresh);
     drawProfile(); drawAccount(); drawSecurity(); drawConnections(); drawServers();
     var b = $('acbadges'); b.replaceChildren();
-    (data.badges || []).forEach(function (x) { b.append(el('span', 'acbadge b-' + x.key, x.label)); });
+    (data.badges || []).forEach(function (x) { b.append(A.badgeIcon(x)); });
+    drawBadges();
   }
 
   /* ---------- notices on arrival ---------- */
@@ -184,13 +185,47 @@
         if (r.status !== 200) return A.note(msg, A.errorText(r), false);
         if (kind === 'a') me.avatar = r.data.url; else me.banner = r.data.url;
         drawImages(); A.note(msg, '✅ Saved.', true);
-      }, function () { A.note(msg, 'That picture couldn’t be opened. Try another one.', false); });
+      }, function (e) {
+        if (e && e.animated) return A.note(msg, 'Animated ' + (kind === 'a' ? 'profile pictures can be up to 1.5 MB' : 'banners can be up to 1.9 MB') + '. Try a shorter or smaller one.', false);
+        A.note(msg, 'That picture couldn’t be opened. Try another one.', false);
+      });
+    });
+  }
+  var ANIM_MAX = { a: 1536 * 1024, b: 1900000 };
+  // Is this GIF, WebP or PNG animated? (More than one frame.)
+  function isAnimated(f) {
+    return f.arrayBuffer().then(function (buf) {
+      var b = new Uint8Array(buf), i, n = 0;
+      var ascii = function (at, len) { return String.fromCharCode.apply(null, b.subarray(at, at + len)); };
+      if (ascii(0, 3) === 'GIF') {
+        // Each frame has a graphic control block (21 F9 04).
+        for (i = 13; i < b.length - 3 && n < 2; i++) if (b[i] === 0x21 && b[i + 1] === 0xf9 && b[i + 2] === 0x04) n++;
+        return n > 1;
+      }
+      if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') return ascii(12, 4) === 'VP8X' && (b[20] & 0x02) === 0x02;
+      if (b[0] === 0x89 && ascii(1, 3) === 'PNG') {
+        // An animated PNG has an acTL chunk before its image data.
+        for (i = 8; i + 8 < b.length;) {
+          var len = ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0, type = ascii(i + 4, 4);
+          if (type === 'acTL') return true;
+          if (type === 'IDAT' || type === 'IEND') return false;
+          i += 12 + len;
+        }
+      }
+      return false;
     });
   }
   function shrink(f, kind) {
-    var max = kind === 'a' ? 340 * 1024 : 880 * 1024;
-    // Animated GIFs small enough already are kept as they are, so they stay animated.
-    if (f.type === 'image/gif' && f.size <= max) return readUrl(f);
+    // Animated pictures are kept exactly as they are, so they stay animated.
+    return isAnimated(f).then(function (animated) {
+      if (!animated) return still(f, kind);
+      if (f.size > ANIM_MAX[kind]) {
+        var e = new Error('animated_big'); e.animated = true; throw e;
+      }
+      return readUrl(f);
+    });
+  }
+  function still(f, kind) {
     return root.createImageBitmap(f).then(function (img) {
       var w = kind === 'a' ? 256 : 1200, h = kind === 'a' ? 256 : 400;
       var c = doc.createElement('canvas'); c.width = w; c.height = h;
@@ -204,6 +239,33 @@
   }
   function readUrl(f) {
     return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = no; r.readAsDataURL(f); });
+  }
+
+  /* ---------- badges ---------- */
+  var GROUPS = { team: 'BEV team', special: 'Special (given by the BEV team)', first: 'Firsts', age: 'Account age', community: 'Your servers',
+    security: 'Security', popular: 'Profile views', profile: 'Your profile' };
+  function drawBadges() {
+    var box = $('pbadges'); if (!box) return;
+    box.replaceChildren();
+    var cat = data.badge_catalog || [];
+    var got = cat.filter(function (x) { return x.earned; }).length;
+    $('pbadgecount').textContent = got + ' of ' + cat.length + ' badges';
+    Object.keys(GROUPS).forEach(function (g) {
+      var list = cat.filter(function (x) { return x.group === g; });
+      if (!list.length) return;
+      if (g === 'team' && !list.some(function (x) { return x.earned; })) return;
+      box.append(el('h4', 'bdggroup', GROUPS[g]));
+      var ul = el('ul', 'bdglist');
+      list.forEach(function (x) {
+        var li = el('li', 'bdgrow' + (x.earned ? ' got' : ''));
+        li.append(A.badgeIcon({ icon: x.icon, label: x.name, desc: x.earned ? x.desc : x.how, group: x.group }, !x.earned));
+        var t = el('div');
+        t.append(el('b', null, x.name), el('span', 'acsub', x.earned ? '✓ ' + x.desc : x.how));
+        li.append(t);
+        ul.append(li);
+      });
+      box.append(ul);
+    });
   }
 
   /* ---------- account ---------- */
