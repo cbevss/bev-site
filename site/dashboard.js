@@ -580,7 +580,7 @@
       var box = el('details', 'fset');
       var sum = el('summary', null, 'Settings (' + f.settings.length + ')');
       box.append(sum);
-      // Which cards had their settings open is remembered for this server, so they stay open after saving or reloading.
+      // Cards open before a save stay open after it (only while the page is open).
       if (openCards()[f.key]) box.open = true;
       box.addEventListener('toggle', function () {
         if (box.hasAttribute('data-findopen')) return;
@@ -3543,13 +3543,18 @@
     $('oncount').textContent = on + ' of ' + config.features.length + ' features on';
   }
 
-  function openKey() { return 'bev_open_' + (state.guild || ''); }
-  function openCards() {
-    try { return JSON.parse(root.localStorage.getItem(openKey()) || '{}') || {}; } catch (e) { return {}; }
-  }
-  function storeOpenCards(open) {
-    try { root.localStorage.setItem(openKey(), JSON.stringify(open)); } catch (e) { /* private window: just not remembered */ }
-  }
+  // Which cards have their settings open is kept only while the page is open (so they stay open after saving).
+  // Reloading or coming back starts with every card closed.
+  var openByGuild = {};
+  function openCards() { return Object.assign({}, openByGuild[state.guild || ''] || {}); }
+  function storeOpenCards(open) { openByGuild[state.guild || ''] = open; }
+  // Older versions remembered this in the browser: clear it out.
+  try {
+    for (var oi = root.localStorage.length - 1; oi >= 0; oi--) {
+      var ok = root.localStorage.key(oi);
+      if (ok && ok.indexOf('bev_open_') === 0) root.localStorage.removeItem(ok);
+    }
+  } catch (e) { /* storage blocked: nothing to clear */ }
 
   // The search also finds single settings: a card whose setting matches opens its settings and that setting is highlighted.
   function findSettings(words) {
