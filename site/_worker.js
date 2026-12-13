@@ -477,7 +477,7 @@ async function publicApi(request, c, url) {
 }
 
 const PRIVATE = { '/api/suggest': ['POST'], '/api/me': ['GET'], '/api/servers': ['GET'], '/api/config': ['GET', 'POST'], '/api/level-roles': ['GET', 'POST'], '/api/messages': ['POST'],
-                  '/api/action': ['POST'], '/api/members': ['GET'], '/api/preview': ['POST'], '/api/bracket': ['GET'],
+                  '/api/action': ['POST'], '/api/members': ['GET'], '/api/access-stamp': ['GET'], '/api/preview': ['POST'], '/api/bracket': ['GET'],
                   '/api/support/mine': ['GET'], '/api/support/new': ['POST'], '/api/support/ticket': ['GET'], '/api/support/topic': ['POST'],
                   '/api/support/send': ['POST'], '/api/support/close': ['POST'], '/api/appeal': ['GET', 'POST'] };
 
@@ -585,15 +585,23 @@ async function api(request, c, url, secure, s, env) {
   allowed.siteAdmin = !!s.admin;     // BEV's site admins: some bot actions (like Role Permissions) skip the server's own rules for them
   allowed.viewer = (id) => {
     const server = view.servers.find((s) => s.id === id);
-    return { viewer_id: String(session.user.id), viewer_full: !!server && server.access !== 'limited' };
+    return { viewer_id: String(session.user.id), viewer_full: !!server && server.access !== 'limited', viewer_main: !!s.mainAdmin };
   };
-  const viewerQuery = (id) => { const v = allowed.viewer(id); return '&viewer_id=' + v.viewer_id + '&viewer_full=' + (v.viewer_full ? '1' : '0'); };
+  const viewerQuery = (id) => { const v = allowed.viewer(id); return '&viewer_id=' + v.viewer_id + '&viewer_full=' + (v.viewer_full ? '1' : '0') + '&viewer_main=' + (v.viewer_main ? '1' : '0'); };
 
   if (path === '/api/level-roles') return levelRoles(request, c, url, session, allowed);
   if (path === '/api/messages') return sendMessage(request, c, session, allowed);
   if (path === '/api/action') return webAction(request, c, session, allowed);
   if (path === '/api/preview') return previewApi(request, c, session, allowed);
   if (path === '/api/members') return findMembers(c, url, allowed);
+  // Open dashboards ask this every few seconds: when the server's Dashboard Access changes, the stamp changes and they reload.
+  if (path === '/api/access-stamp') {
+    const guildId = url.searchParams.get('guild_id') || '';
+    if (!ID_RE.test(guildId)) return json({ error: 'bad_request' }, 400);
+    if (!allowed(guildId)) return json({ error: 'forbidden' }, 403);
+    const res = await bot(c, '/api/access-stamp?guild_id=' + guildId);
+    return botAnswer(res) || json(res.data);
+  }
 
   if (request.method === 'GET') {
     const guildId = url.searchParams.get('guild_id') || '';
@@ -627,7 +635,7 @@ async function levelRoles(request, c, url, session, allowed) {
     if (!ID_RE.test(guildId)) return json({ error: 'bad_request' }, 400);
     if (!allowed(guildId)) return json({ error: 'forbidden' }, 403);
     const v = allowed.viewer(guildId);
-    const res = await bot(c, '/api/level-roles?guild_id=' + guildId + '&viewer_id=' + v.viewer_id + '&viewer_full=' + (v.viewer_full ? '1' : '0'));
+    const res = await bot(c, '/api/level-roles?guild_id=' + guildId + '&viewer_id=' + v.viewer_id + '&viewer_full=' + (v.viewer_full ? '1' : '0') + '&viewer_main=' + (v.viewer_main ? '1' : '0'));
     return levelRolesProblem(res) || json({ job: cleanLevelJob(res.data.job) });
   }
   const body = await readJson(request, 2000);
@@ -788,7 +796,7 @@ async function findMembers(c, url, allowed) {
   if (!ID_RE.test(guildId)) return json({ error: 'bad_request' }, 400);
   if (!allowed(guildId)) return json({ error: 'forbidden' }, 403);
   const v = allowed.viewer(guildId);
-  const res = await bot(c, '/api/members?guild_id=' + guildId + '&q=' + encodeURIComponent(q) + '&viewer_id=' + v.viewer_id + '&viewer_full=' + (v.viewer_full ? '1' : '0'));
+  const res = await bot(c, '/api/members?guild_id=' + guildId + '&q=' + encodeURIComponent(q) + '&viewer_id=' + v.viewer_id + '&viewer_full=' + (v.viewer_full ? '1' : '0') + '&viewer_main=' + (v.viewer_main ? '1' : '0'));
   const problem = levelRolesProblem(res);
   if (problem) return problem;
   return json({ members: (Array.isArray(res.data.members) ? res.data.members : []).slice(0, 20).map((m) => ({
@@ -989,7 +997,7 @@ ${refresh ? `<meta http-equiv="refresh" content="${refresh}">\n` : ''}<meta name
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="/styles.css?v=5691370ade">
+<link rel="stylesheet" href="/styles.css?v=f9bff68fe1">
 </head>
 <body class="notice">
 <div class="hero">
@@ -2493,7 +2501,9 @@ export default {
       applyAdmins(c, site);
       const session = await readSession(request, c, secure);
       const admin = !!session && c.adminIds.includes(String(session.user.id));
-      const s = { site, session, admin, down: maintenanceOn(site.maintenance) };
+      // Main site admins see everything on any dashboard they can open, even parts a server took away. Regular site admins don't.
+      const mainAdmin = admin && (c.mainAdminIds || c.adminIds).includes(String(session.user.id));
+      const s = { site, session, admin, mainAdmin, down: maintenanceOn(site.maintenance) };
 
       // Payment providers telling BEV about a subscription: checked against the provider itself, so they skip sign-in.
       if (path === '/api/stripe/webhook' && request.method === 'POST') return withSecurity(await stripeWebhook(request, env, c));

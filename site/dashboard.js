@@ -274,8 +274,37 @@
     });
   }
 
+  /* ---------- live Dashboard Access: reload when what this person may see in this server changes ---------- */
+  var accessWatch = { guild: null, stamp: null, timer: null, busy: false };
+
+  function watchAccess(guild) {
+    accessWatch.guild = guild;
+    accessWatch.stamp = null;
+    checkAccess();
+    if (!accessWatch.timer) accessWatch.timer = root.setInterval(function () { if (!doc.hidden) checkAccess(); }, 10000);
+  }
+
+  function checkAccess() {
+    var guild = accessWatch.guild;
+    if (!guild || accessWatch.busy || state.saving) return;
+    accessWatch.busy = true;
+    request('/api/access-stamp?guild_id=' + encodeURIComponent(guild)).then(function (r) {
+      accessWatch.busy = false;
+      if (guild !== accessWatch.guild || guild !== state.guild) return;
+      var stamp = r.status === 200 && r.data && r.data.stamp ? r.data.stamp : null;
+      if (r.status === 403) stamp = 'gone';
+      if (!stamp) return;
+      if (accessWatch.stamp === null) { accessWatch.stamp = stamp; return; }
+      if (stamp === accessWatch.stamp) return;
+      accessWatch.guild = null;
+      say('This server’s dashboard access changed. Reloading…');
+      request('/api/servers?fresh=1').then(function () { root.location.reload(); });
+    });
+  }
+
   function useConfig(config) {
     state.config = config;
+    watchAccess(state.guild);
     var limited = config.access && config.access.limited;
     var note = $('accessnote');
     if (note) {
@@ -780,13 +809,15 @@
       var fields = (b.fields || []).filter(function (fd) { return (extra.skip || []).indexOf(fd.key) === -1; });
       if (fields.length) btn.setAttribute('aria-expanded', 'false');
       btn.addEventListener('click', function () {
-        var wait = extra.ready ? extra.ready() : '';
+        var wait = extra.ready ? extra.ready(b) : '';
         if (wait) return show(wait, false);
         if (!fields.length) return run(b, {});
         if (open === b.key) return closeForm();
         made.forEach(function (m) { m.setAttribute('aria-expanded', m === btn ? 'true' : 'false'); });
         open = b.key;
         buildForm(form, b, fields, function (values) { run(b, values); });
+        var top = extra.formTop ? extra.formTop(b) : null;
+        if (top) form.prepend(top);
         form.hidden = false;
         var first = form.querySelector('select, input');
         if (first) first.focus();
@@ -1218,12 +1249,55 @@
     var summary = el('div', 'msum');
     summary.append(el('p', 'empty', 'Nobody picked yet. Search above, then pick someone.'));
     var buttons = (t.buttons || []).filter(function (b) { return b.key !== 'look'; });
+    var current = null;   // the picked member's latest summary, for the inventory list
     var actions = actionRow('members', buttons, {
       skip: ['member'],
       values: function () { return picked ? { member: picked.id } : {}; },
-      ready: function () { return picked ? '' : 'Find and pick a member first.'; },
-      onResult: function (answer) { if (answer.data && answer.data.id) drawSummary(answer.data); }
+      ready: function (b) { return picked || (b && /^backup_/.test(b.key)) ? '' : 'Find and pick a member first.'; },
+      onResult: function (answer) { if (answer.data && answer.data.id) drawSummary(answer.data); },
+      formTop: function (b) { return b.key === 'items' ? inventoryList() : null; }
     });
+
+    // Inventory items: everything they have, each with a red Remove button, above the give/take form.
+    function inventoryList() {
+      var box = el('div', 'minvbox');
+      box.id = 'minv-list';
+      fill();
+      return box;
+      function fill() {
+        box.replaceChildren(el('p', 'flabel', '🎒 Everything ' + (current ? current.display : 'they have') + ' has'));
+        var bag = current && Array.isArray(current.inventory) ? current.inventory : [];
+        if (!bag.length) { box.append(el('p', 'fhelp', 'Nothing in their inventory.')); return; }
+        var list = el('ul', 'minvrm');
+        bag.forEach(function (it) {
+          var li = el('li');
+          var what = el('div', 'minvw');
+          what.append(el('b', 'notr', it.name), el('span', 'minvq', '× ' + Number(it.qty).toLocaleString()));
+          if (it.about) what.append(el('span', 'minva', it.about.replace(/<@&\d+>/g, 'a role')));
+          var x = el('button', 'mini rmred', 'Remove');
+          x.type = 'button';
+          x.setAttribute('aria-label', 'Remove all ' + it.name + ' from ' + (current ? current.display : 'them'));
+          x.addEventListener('click', function () {
+            if (!root.confirm('Remove all ' + Number(it.qty).toLocaleString() + '× ' + it.name + ' from ' + (current ? current.display : 'them') + '?')) return;
+            x.disabled = true;
+            x.textContent = 'Removing…';
+            request('/api/action', {
+              method: 'POST',
+              headers: { accept: 'application/json', 'content-type': 'application/json' },
+              body: JSON.stringify({ guild_id: state.guild, owner: 'members', action: 'item_remove', values: { member: current.id, item: it.name } })
+            }).then(function (r) {
+              if (r.status === 200 && r.data && r.data.data) { drawSummary(r.data.data); fill(); say(r.data.note || 'Removed.'); return; }
+              x.disabled = false;
+              x.textContent = 'Remove';
+              li.append(el('span', 'miss', ' ' + ((r.data && r.data.message) || errorText(r))));
+            });
+          });
+          li.append(what, x);
+          list.append(li);
+        });
+        box.append(list);
+      }
+    }
     meta.append(wrap);
     body.append(summary, actions);
     if (Array.isArray(t.level_table) && t.level_table.length) body.append(levelTable(t.level_table));
@@ -1277,6 +1351,9 @@
 
     function drawSummary(d) {
       picked = { id: d.id };
+      current = d;
+      var openList = root.document.getElementById('minv-list');
+      if (openList && openList.parentNode) openList.parentNode.replaceChild(inventoryList(), openList);
       summary.replaceChildren();
       var top = el('div', 'mtop');
       top.append(avatarNode(d.avatar && /^https:\/\/cdn\.discordapp\.com\//.test(d.avatar) ? d.avatar : null, d.display, 'av'));
