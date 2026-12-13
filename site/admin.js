@@ -100,7 +100,7 @@
       opts.body = JSON.stringify(body);
     }
     return root.fetch(path, opts).then(function (r) {
-      if (r.status === 401) { root.location.assign('/auth/login'); throw new Error('signed out'); }
+      if (r.status === 401) { root.location.assign('/login?back=/admin'); throw new Error('signed out'); }
       return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, status: r.status, data: d || {} }; });
     });
   }
@@ -1016,11 +1016,15 @@
       var head = make('div', 'admhead');
       var pic = make('span', 'av sm');
       head.appendChild(pic);
-      avatar(pic, a.avatar, a.name);
+      avatar(pic, a.site_avatar || a.avatar, a.site_name || a.name);
       var nm = make('div', 'nm');
-      nm.appendChild(make('b', null, a.name || 'Name not found'));
-      if (a.username) nm.appendChild(make('span', 'handle', '@' + a.username));
-      nm.appendChild(make('span', null, a.id));
+      nm.appendChild(make('b', null, a.site_name || a.name || 'Name not found'));
+      if (a.site_username) {
+        var prof = make('a', 'handle', '@' + a.site_username);
+        prof.href = '/u/' + a.site_username;
+        nm.appendChild(prof);
+      } else nm.appendChild(make('span', 'handle', 'No website account linked yet'));
+      nm.appendChild(make('span', null, 'Discord: ' + (a.username ? '@' + a.username + ' • ' : '') + a.id));
       head.appendChild(nm);
       var me = state.me && state.me.id === a.id;
       if (me) head.appendChild(make('span', 'badge you', 'You'));
@@ -1053,11 +1057,12 @@
     already_admin: 'They\'re already a site admin.', cant_remove_self: 'You can\'t remove yourself.', cant_change_self: 'You can\'t change your own kind of admin.',
     need_main_admin: 'There has to be at least one main admin.', not_admin: 'They aren\'t a site admin.',
     not_manager: 'Only the people who manage admins can change this.', manager_has_all: 'People who manage admins can always use everything.', cant_change_manager: 'The people who manage admins can\'t be changed here.', too_many_admins: 'That\'s the most admins you can add.',
-    no_database: 'The site\'s database isn\'t connected, so this can\'t be saved.', bad_request: 'That isn\'t a Discord user ID.'
+    no_database: 'The site\'s database isn\'t connected, so this can\'t be saved.', bad_request: 'That didn\'t work. Check the username.',
+    no_such_account: 'There\'s no website account with that username.', account_no_discord: 'That account hasn\'t linked Discord yet. Ask them to link it on their account page first.'
   };
-  function changeAdmin(action, id, button, role) {
+  function changeAdmin(action, id, button, role, username) {
     if (button) button.disabled = true;
-    call('/api/admin/admins', { action: action, id: id, role: role }).then(function (res) {
+    call('/api/admin/admins', { action: action, id: id || undefined, username: username || undefined, role: role }).then(function (res) {
       if (button) button.disabled = false;
       if (!res.ok) { toast(ADMIN_ERRORS[res.data.error] || 'That didn\'t save. Try again.'); return; }
       state.admins = res.data.admins; state.canManageAdmins = res.data.canManageAdmins;
@@ -1070,9 +1075,9 @@
     });
   }
   $('aaddbtn').addEventListener('click', function () {
-    var id = $('aid').value.trim();
-    if (!/^\d{5,25}$/.test(id)) { toast('Paste their Discord user ID (only numbers).'); return; }
-    changeAdmin('add', id, $('aaddbtn'), $('arole').value);
+    var name = $('aid').value.trim().replace(/^@/, '').toLowerCase();
+    if (!/^[a-z0-9_.]{3,20}$/.test(name)) { toast('Type their website username.'); return; }
+    changeAdmin('add', null, $('aaddbtn'), $('arole').value, name);
   });
   $('aid').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('aaddbtn').click(); });
 
@@ -1673,3 +1678,58 @@
 
   load();
 })(window);
+
+/* ---------- website accounts ---------- */
+(function () {
+  'use strict';
+  var doc = document;
+  var find = doc.getElementById('accfind'), go = doc.getElementById('accgo'), list = doc.getElementById('acclist'), state = doc.getElementById('accstate');
+  if (!find) return;
+  function el(tag, cls, text) { var n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function day(t) { return t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : 'never'; }
+  function call(path, body) {
+    var o = { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } };
+    if (body) { o.method = 'POST'; o.headers['content-type'] = 'application/json'; o.body = JSON.stringify(body); }
+    return fetch(path, o).then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, data: d || {} }; }); });
+  }
+  var WORDS = { disable: 'Switch off', enable: 'Switch on', signout: 'Sign out everywhere', clear_profile: 'Clear profile', clear_avatar: 'Remove picture', clear_banner: 'Remove banner' };
+  function load() {
+    state.textContent = 'Loading…';
+    call('/api/admin/accounts?q=' + encodeURIComponent(find.value.trim())).then(function (r) {
+      if (!r.ok) { state.textContent = r.data.error === 'no_permission' ? 'Hidden for you' : 'Couldn\'t load'; return; }
+      state.textContent = r.data.total.toLocaleString() + ' account' + (r.data.total === 1 ? '' : 's');
+      list.replaceChildren();
+      if (!r.data.accounts.length) list.append(el('li', 'acempty', 'No accounts match.'));
+      r.data.accounts.forEach(function (a) {
+        var li = el('li', 'acitem');
+        var info = el('div');
+        var top = el('b');
+        var link = el('a', 'notr', a.display_name + ' (@' + a.username + ')'); link.href = '/u/' + a.username; link.target = '_blank';
+        top.append(link);
+        if (a.disabled) top.append(el('span', 'acpill no', 'Switched off'));
+        info.append(top, el('span', 'acsub', [a.email + (a.email_verified ? ' ✓' : ''), a.discord ? 'Discord @' + (a.discord.username || a.discord.id) : 'no Discord',
+          'made ' + day(a.created), 'last sign-in ' + day(a.last_login), a.two_step ? 'two-step on' : '', a.public ? 'public' : 'private'].filter(Boolean).join(' • ')));
+        li.append(info);
+        var acts = el('div', 'acrow');
+        (a.disabled ? ['enable'] : ['disable', 'signout', 'clear_profile', 'clear_avatar', 'clear_banner']).forEach(function (k) {
+          var b = el('button', 'mini' + (k === 'disable' ? ' danger' : ''), WORDS[k]); b.type = 'button';
+          b.addEventListener('click', function () {
+            if (!confirm(WORDS[k] + ' for @' + a.username + '?')) return;
+            call('/api/admin/accounts/act', { id: a.id, action: k }).then(function (res) {
+              if (!res.ok) { state.textContent = res.data.error === 'need_main_admin' ? 'Only main admins can do that' : 'That didn\'t work'; return; }
+              load();
+            });
+          });
+          acts.append(b);
+        });
+        li.append(acts);
+        list.append(li);
+      });
+    });
+  }
+  go.addEventListener('click', load);
+  find.addEventListener('keydown', function (e) { if (e.key === 'Enter') load(); });
+  var once = false;
+  var io = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) { if (!once && es.some(function (x) { return x.isIntersecting; })) { once = true; load(); } }) : null;
+  if (io) io.observe(doc.getElementById('accounts')); else load();
+})();

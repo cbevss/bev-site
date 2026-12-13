@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="/styles.css?v=66a0b3e5d7">
+<link rel="stylesheet" href="/styles.css?v=96d1a95137">
 </head>
 <body class="admin">
 <a class="skip" href="#main">Skip to content</a>
@@ -42,7 +42,7 @@
 <span class="tab on" aria-current="page" data-admin data-static>Admin</span>
 <a class="tab" href="/support.html">Support</a>
 </nav>
-<div class="navbtns"><a class="mini join" href="https://discord.gg/cbevs" target="_blank" rel="noopener noreferrer">Join Discord</a> <a class="mini" href="https://discord.com/oauth2/authorize?client_id=1562204643755429980&amp;permissions=8&amp;integration_type=0&amp;scope=bot+applications.commands" target="_blank" rel="noopener noreferrer">Add to server</a> <a class="mini" id="navin" href="/auth/login" hidden>Sign in with Discord</a> <div class="acct" id="acct"><span class="acctme" id="navme" hidden><span class="av xs" id="navav" aria-hidden="true"></span> <span class="accttx"><span class="acctlab">Signed in as</span> <b id="navname"></b></span></span> <button class="acctout" id="navout" type="button">Sign out</button></div></div>
+<div class="navbtns"><a class="mini join" href="https://discord.gg/cbevs" target="_blank" rel="noopener noreferrer">Join Discord</a> <a class="mini" href="https://discord.com/oauth2/authorize?client_id=1562204643755429980&amp;permissions=8&amp;integration_type=0&amp;scope=bot+applications.commands" target="_blank" rel="noopener noreferrer">Add to server</a> <a class="mini" id="navin" href="/login" hidden>Sign in</a> <div class="acct" id="acct"><span class="acctme" id="navme" hidden><span class="av xs" id="navav" aria-hidden="true"></span> <span class="accttx"><span class="acctlab">Signed in as</span> <b id="navname"></b></span></span> <button class="acctout" id="navout" type="button">Sign out</button></div></div>
 </header>
 
 <div class="wrap head">
@@ -58,7 +58,7 @@
 
 <div class="bar">
 <div class="me"><span class="av sm" id="meav" aria-hidden="true"></span><p>Signed in as <strong id="who">a site admin</strong></p></div>
-<nav class="jump" aria-label="Sections"><a class="pill" href="#maint">Maintenance</a> <a class="pill" href="#alert">Discord alert</a> <a class="pill" href="#bann">Banner</a> <a class="pill" href="#visits">Visits</a> <a class="pill" href="#health">Health</a> <a class="pill" href="#bdata">Data</a> <a class="pill" href="#check">Connection</a> <a class="pill" href="#admins">Admins</a></nav>
+<nav class="jump" aria-label="Sections"><a class="pill" href="#maint">Maintenance</a> <a class="pill" href="#alert">Discord alert</a> <a class="pill" href="#bann">Banner</a> <a class="pill" href="#visits">Visits</a> <a class="pill" href="#health">Health</a> <a class="pill" href="#bdata">Data</a> <a class="pill" href="#check">Connection</a> <a class="pill" href="#admins">Admins</a> <a class="pill" href="#accounts">Accounts</a></nav>
 </div>
 
 <p class="toast" id="toast" role="alert" hidden></p>
@@ -339,9 +339,16 @@
 <ul class="alist" id="alist"></ul>
 <div class="addadmin" id="aadd" hidden>
 <label class="flabel" for="aid">Add a site admin</label>
-<div class="row"><input class="field" id="aid" type="text" inputmode="numeric" maxlength="25" placeholder="Their Discord user ID" autocomplete="off" spellcheck="false"> <select class="field" id="arole" aria-label="Kind of admin"><option value="regular">Regular admin</option><option value="main">Main admin</option></select> <button class="act save" id="aaddbtn" type="button">Add admin</button></div>
-<p class="adesc">In Discord, turn on Developer Mode, right-click their name and pick Copy User ID. Main and regular admins can both use this page, but only the people who manage admins can add, remove or change them.</p>
+<div class="row"><input class="field" id="aid" type="text" maxlength="21" placeholder="Their website username" autocomplete="off" autocapitalize="none" spellcheck="false"> <select class="field" id="arole" aria-label="Kind of admin"><option value="regular">Regular admin</option><option value="main">Main admin</option></select> <button class="act save" id="aaddbtn" type="button">Add admin</button></div>
+<p class="adesc">Type the username of their BEV website account (the name in bevbotdiscord.com/u/<i>username</i>). Their account needs Discord linked. Main and regular admins can both use this page, but only the people who manage admins can add, remove or change them.</p>
 </div>
+</section>
+
+<section class="asec" id="accounts" aria-labelledby="accounts-h">
+<div class="ahead"><h2 class="disp" id="accounts-h">Website accounts</h2><span class="stat" id="accstate">Not loaded</span></div>
+<p class="adesc">Find an account by username, display name, email or Discord ID. Main admins can switch an account off (it's signed out everywhere and can't sign in), sign it out, or clear a profile, picture or banner that breaks the rules.</p>
+<div class="srvtools"><input class="srvfind" id="accfind" type="search" placeholder="Search accounts" aria-label="Search accounts" autocomplete="off"><button class="mini" id="accgo" type="button">Search</button></div>
+<ul class="aclist" id="acclist"></ul>
 </section>
 
 </div>
@@ -355,9 +362,9 @@
 <nav class="llinks" aria-label="Legal"><a href="/terms">Terms of Service</a> <a href="/privacy">Privacy Policy</a> <a href="mailto:bevbotsupport@gmail.com">bevbotsupport@gmail.com</a></nav>
 </footer>
 
-<script src="/updates.js?v=60a7f88429" defer></script>
-<script src="/nav.js?v=97cda7a200" defer></script>
-<script src="/supportchat.js?v=56ad3f5691" defer></script>
-<script src="/admin.js?v=bcf9980606" defer></script>
+<script src="/updates.js?v=72a3a1aad2" defer></script>
+<script src="/nav.js?v=9856c76f0d" defer></script>
+<script src="/supportchat.js?v=a2936a4c47" defer></script>
+<script src="/admin.js?v=a6cc4e9df9" defer></script>
 </body>
 </html>

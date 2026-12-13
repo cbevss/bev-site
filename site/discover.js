@@ -40,6 +40,17 @@
       var top = el('div', 'dtop');
       var who = el('div', 'dwho');
       who.append(el('h2', 'disp notr', s.name), el('p', 'dstats', s.members.toLocaleString() + ' members'));
+      // Who owns it, when they have a public BEV profile.
+      if (s.owner && s.owner.username) {
+        var own = el('a', 'dsowner');
+        own.href = '/u/' + encodeURIComponent(s.owner.username);
+        var pic;
+        if (s.owner.avatar && /^\/img\/a\//.test(s.owner.avatar)) { pic = el('img'); pic.src = s.owner.avatar; pic.alt = ''; }
+        else pic = el('span', 'av', initials(s.owner.display_name));
+        own.append(pic, el('span', null, 'Owned by '), el('b', 'notr', s.owner.display_name));
+        own.title = '@' + s.owner.username + ': see their profile';
+        who.append(own);
+      }
       top.append(icon(s), who);
       li.append(top);
       li.append(s.description ? el('p', 'ddesc', s.description) : el('p', 'ddesc none', 'No description yet.'));

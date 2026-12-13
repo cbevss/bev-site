@@ -179,7 +179,7 @@
   function load(quiet) {
     if (!quiet) show('jrbusy');
     return request('/api/admin/support').then(function (r) {
-      if (r.status === 401) { root.location.assign('/auth/login'); return; }
+      if (r.status === 401) { root.location.assign('/login?back=' + encodeURIComponent(root.location.pathname)); return; }
       if (r.status !== 200 || !Array.isArray(r.data.tickets)) { if (!quiet) fail("Couldn't load the support chats", errorText(r)); return; }
       var typing = $('sptext').value;
       state.items = r.data.tickets;

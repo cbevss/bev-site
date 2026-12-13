@@ -7,6 +7,22 @@
  */
 window.BEV_UPDATES = [
   {
+    id: '5.8',
+    date: '13 December 2026',
+    changes: [
+      { title: 'BEV accounts',
+        text: 'The website now has its own accounts. Pick a username (first come, first served) and any display name you like, and sign in with your username or email and password, a passkey, or Discord once it\'s linked. You need an account to use the dashboard, and your Discord stays linked to it until you unlink it.' },
+      { title: 'Two-step sign-in and passkeys',
+        text: 'Protect your account with an authenticator app (scan a QR code or paste the key), codes by email, or recovery codes, and sign in with your fingerprint, face or a security key with passkeys. Your account page shows where you\'re signed in, so you can sign other devices out, and your recent security activity.' },
+      { title: 'Profiles',
+        text: 'Every account has a profile at bevbotdiscord.com/u/your-username: a picture (upload one or use your Discord one), a banner, a bio, links, a status, themes, colours, badges and your servers with the most members first. It\'s public unless you make it private, and Find a server shows who owns each server.' },
+      { title: 'Server time zone',
+        text: 'Server time zone (on the Economy card, used for when /daily resets) now starts on Automatic: the time zone of the server owner\'s device, or the language they use on the website.' },
+      { title: 'Website accounts on the Admin page', admin: true,
+        text: 'Add site admins by their website username. A new Website accounts section finds accounts and lets main admins switch one off, sign it out, or clear a profile, picture or banner.' },
+    ],
+  },
+  {
     id: '4.83',
     date: '23 November 2026',
     changes: [

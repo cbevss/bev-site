@@ -88,7 +88,7 @@
     $('errmsg').textContent = message;
     var retry = $('errretry');
     retry.textContent = back ? 'Back to my servers' : 'Try again';
-    retry.href = back ? '/servers.html' : '/auth/login';
+    retry.href = back ? '/servers.html' : '/login?back=/servers.html';
     if (!back) setFlow(1);
     show('err');
   }
@@ -233,6 +233,11 @@
       }
       if (notice && MESSAGES[notice]) return fail(MESSAGES[notice]);
       if (r.status === 401) { setFlow(1); return show('out'); }
+      // Signed in to a BEV account without Discord linked (or Discord needs linking again): the account page links it.
+      if (r.status === 403 && r.data && (r.data.error === 'discord_not_linked' || r.data.error === 'discord_relink')) {
+        root.location.assign('/account?need=discord#connections');
+        return;
+      }
       if (r.status === 503) return fail(MESSAGES.setup);
       fail(r.status === 0 ? MESSAGES.network : MESSAGES.discord);
     });

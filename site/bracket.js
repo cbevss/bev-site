@@ -18,7 +18,7 @@
     $('errmsg').textContent = text;
     var a = $('errin');
     a.hidden = !signIn;
-    if (signIn) a.href = '/auth/login?next=' + encodeURIComponent(root.location.pathname);
+    if (signIn) a.href = '/login?back=' + encodeURIComponent(root.location.pathname);
     $('sub').textContent = text;
   }
 

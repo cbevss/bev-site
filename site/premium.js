@@ -90,8 +90,8 @@
       return;
     }
     if (!data.signedIn) {
-      var a = el('a', 'act save', 'Sign in with Discord to get Premium');
-      a.href = '/auth/login?next=' + encodeURIComponent('/premium');
+      var a = el('a', 'act save', 'Sign in to get Premium');
+      a.href = '/login?back=' + encodeURIComponent('/premium');
       box.append(a);
       return;
     }
