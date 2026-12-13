@@ -219,6 +219,18 @@
     return /^\/[\w\-./?=&%#]*$/.test(b) && b.indexOf('//') !== 0 ? b : '';
   }
 
-  root.BEVAcct = { api: api, errorText: errorText, $: $, el: el, note: note, busy: busy, getPasskey: getPasskey, createPasskey: createPasskey,
+  // One badge, like Discord's: an icon with its name (and what it's for) on hover, focus or tap.
+  function badgeIcon(b, locked) {
+    var s = el('span', 'bdg g-' + (b.group || 'x') + (locked ? ' locked' : ''));
+    s.tabIndex = 0;
+    s.setAttribute('role', 'img');
+    var tip = (b.label || b.name) + (b.desc ? ': ' + b.desc : '');
+    s.setAttribute('aria-label', tip);
+    s.setAttribute('data-tip', tip);
+    s.textContent = b.icon || '🏅';
+    return s;
+  }
+
+  root.BEVAcct = { badgeIcon: badgeIcon, api: api, errorText: errorText, $: $, el: el, note: note, busy: busy, getPasskey: getPasskey, createPasskey: createPasskey,
     passkeyError: passkeyError, passkeysWork: passkeysWork, meter: meter, showToggle: showToggle, sensitive: sensitive, confirmIt: confirmIt, back: back };
 })(window);

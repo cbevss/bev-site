@@ -1723,6 +1723,32 @@
           acts.append(b);
         });
         li.append(acts);
+        // Badges the BEV team gives by hand
+        var give = el('div', 'acrow');
+        var have = a.granted || [];
+        (r.data.grantable || []).forEach(function (bd) {
+          var on = have.indexOf(bd.key) >= 0;
+          var b = el('button', 'mini' + (on ? ' on' : ''), bd.icon + ' ' + bd.name + (on ? ' ✓' : ''));
+          b.type = 'button';
+          b.title = on ? 'Take this badge away' : 'Give this badge';
+          b.setAttribute('aria-pressed', String(on));
+          b.addEventListener('click', function () {
+            b.disabled = true;
+            call('/api/admin/accounts/act', { id: a.id, action: on ? 'revoke_badge' : 'grant_badge', badge: bd.key }).then(function (res) {
+              b.disabled = false;
+              if (!res.ok) { state.textContent = res.data.error === 'need_main_admin' ? 'Only main admins can do that' : 'That didn\'t work'; return; }
+              a.granted = res.data.granted; on = a.granted.indexOf(bd.key) >= 0;
+              b.textContent = bd.icon + ' ' + bd.name + (on ? ' ✓' : ''); b.setAttribute('aria-pressed', String(on));
+              b.classList.toggle('on', on);
+            });
+          });
+          give.append(b);
+        });
+        if ((r.data.grantable || []).length) {
+          var det = el('details', 'fset accbadges');
+          det.append(el('summary', null, 'Badges' + (have.length ? ' (' + have.length + ' given)' : '')), give);
+          li.append(det);
+        }
         list.append(li);
       });
     });

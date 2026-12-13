@@ -103,19 +103,108 @@
     return span;
   }
 
-  // "Signed in as" opens the account page.
+  // The top bar's account button: just the profile picture. Clicking it opens a small menu
+  // (profile, settings, dashboard, sign out) instead of going straight to a page.
   function meLink() {
     var me = doc.getElementById('navme');
-    if (!me || me.tagName === 'A') return me;
-    var a = doc.createElement('a');
-    a.className = me.className;
-    a.id = 'navme';
-    a.href = '/account';
-    a.title = 'Your account';
-    a.hidden = me.hidden;
-    while (me.firstChild) a.appendChild(me.firstChild);
-    me.replaceWith(a);
-    return a;
+    if (!me || me.tagName === 'BUTTON') return me;
+    var box = doc.getElementById('acct');
+    var btn = doc.createElement('button');
+    btn.type = 'button';
+    btn.className = 'acctpic';
+    btn.id = 'navme';
+    btn.hidden = me.hidden;
+    btn.setAttribute('aria-haspopup', 'menu');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', 'acctmenu');
+    btn.setAttribute('aria-label', 'Your account');
+    var pic = doc.getElementById('navav');
+    btn.appendChild(pic);
+    var name = doc.getElementById('navname');
+
+    var menu = doc.createElement('div');
+    menu.className = 'acctmenu';
+    menu.id = 'acctmenu';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    var head = doc.createElement('div');
+    head.className = 'amhead';
+    var who = doc.createElement('div');
+    who.className = 'amwho';
+    who.appendChild(name);
+    var handle = doc.createElement('span');
+    handle.id = 'navhandle';
+    handle.className = 'amhandle';
+    handle.setAttribute('translate', 'no');
+    who.appendChild(handle);
+    head.appendChild(who);
+    menu.appendChild(head);
+    function item(id, icon, label, href) {
+      var a = doc.createElement(href ? 'a' : 'button');
+      if (href) a.href = href; else a.type = 'button';
+      a.id = id;
+      a.className = 'amitem';
+      a.setAttribute('role', 'menuitem');
+      a.tabIndex = -1;
+      var i = doc.createElement('span'); i.className = 'amicon'; i.setAttribute('aria-hidden', 'true'); i.textContent = icon;
+      var t = doc.createElement('span'); t.textContent = label;
+      a.appendChild(i); a.appendChild(t);
+      menu.appendChild(a);
+      return a;
+    }
+    item('amprofile', '👤', 'Your profile', '/account');
+    item('amedit', '✏️', 'Edit profile', '/account#profile');
+    item('amsettings', '⚙️', 'Account settings', '/account#account');
+    item('amsecurity', '🔒', 'Sign-in & security', '/account#security');
+    item('amdash', '🧭', 'Dashboard', '/dashboard');
+    var line = doc.createElement('hr'); line.className = 'amline'; menu.appendChild(line);
+    var out = doc.getElementById('navout');
+    out.className = 'amitem amout';
+    out.setAttribute('role', 'menuitem');
+    out.tabIndex = -1;
+    out.textContent = '';
+    var oi = doc.createElement('span'); oi.className = 'amicon'; oi.setAttribute('aria-hidden', 'true'); oi.textContent = '🚪';
+    var ot = doc.createElement('span'); ot.id = 'navouttx'; ot.textContent = 'Sign out';
+    out.appendChild(oi); out.appendChild(ot);
+    menu.appendChild(out);
+
+    box.replaceChildren(btn, menu);
+    box.classList.add('acctwrap');
+
+    var items = function () { return [].slice.call(menu.querySelectorAll('.amitem')).filter(function (x) { return !x.hidden; }); };
+    function open(focusFirst) {
+      menu.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+      // Keep the whole menu on screen (on phones the button can sit near either edge).
+      menu.style.marginRight = '';
+      var r = menu.getBoundingClientRect(), vw = doc.documentElement.clientWidth, dx = 0;
+      if (r.left < 8) dx = 8 - r.left; else if (r.right > vw - 8) dx = (vw - 8) - r.right;
+      if (dx) menu.style.marginRight = (-dx) + 'px';
+      if (focusFirst) { var f = items()[0]; if (f) f.focus(); }
+    }
+    function close(back) {
+      if (menu.hidden) return;
+      menu.hidden = true;
+      btn.setAttribute('aria-expanded', 'false');
+      if (back) btn.focus();
+    }
+    btn.addEventListener('click', function () { if (menu.hidden) open(false); else close(false); });
+    btn.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(true); }
+    });
+    menu.addEventListener('keydown', function (e) {
+      var list = items(), i = list.indexOf(doc.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); close(true); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); list[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); list[list.length - 1].focus(); }
+      else if (e.key === 'Tab') close(false);
+    });
+    menu.addEventListener('click', function (e) { if (e.target.closest('a.amitem')) close(false); });
+    doc.addEventListener('click', function (e) { if (!box.contains(e.target)) close(false); });
+    doc.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(true); });
+    return btn;
   }
 
   // The top bar's Sign in button goes to the BEV account sign-in page.
@@ -143,6 +232,12 @@
     name.textContent = user.name;
     name.setAttribute('translate', 'no');
     name.title = user.name;   // the whole name on hover, when a long one is cut short
+    var handle = doc.getElementById('navhandle');
+    if (handle) { handle.textContent = user.username ? '@' + user.username : ''; handle.hidden = !user.username; }
+    var prof = doc.getElementById('amprofile');
+    if (prof) prof.href = user.username ? '/u/' + encodeURIComponent(user.username) : '/account';
+    me.setAttribute('aria-label', 'Your account: ' + user.name);
+    me.title = user.name;
     var old = doc.getElementById('navav');
     var url = pictureUrl(user);
     if (!(url && old.tagName === 'IMG' && old.getAttribute('src') === url)) {
@@ -152,8 +247,8 @@
         pic.className = 'av xs';
         pic.id = 'navav';
         pic.alt = '';
-        pic.width = 28;
-        pic.height = 28;
+        pic.width = 36;
+        pic.height = 36;
         pic.addEventListener('error', function () { pic.replaceWith(letter(user.name)); });
         pic.src = url;
       }
@@ -201,8 +296,9 @@
       .catch(function () {
         // Still signed in, so say so instead of pretending otherwise.
         btn.disabled = false;
-        btn.textContent = 'Try again';
-        root.setTimeout(function () { btn.textContent = 'Sign out'; }, 4000);
+        var tx = doc.getElementById('navouttx') || btn;
+        tx.textContent = 'Try again';
+        root.setTimeout(function () { tx.textContent = 'Sign out'; }, 4000);
       });
   }
 
@@ -325,6 +421,7 @@
   function boot() {
     banner();
     signInButton();
+    meLink();
     var out = doc.getElementById('navout');
     if (out) out.addEventListener('click', signOut);
 

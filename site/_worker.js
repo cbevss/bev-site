@@ -2533,8 +2533,10 @@ const RESERVED_NAMES = new Set(['admin', 'administrator', 'bevbot', 'bev_bot', '
   'everyone', 'here', 'null', 'undefined', 'me', 'you', 'user', 'users', 'profile', 'security', 'team', 'bevteam', 'premium', 'billing']);
 const PROFILE_THEMES = ['midnight', 'aurora', 'ember', 'forest', 'ocean', 'rose', 'gold', 'mono'];
 const PROFILE_LINKS_MAX = 6;
-const AVATAR_MAX = 350 * 1024;
-const BANNER_MAX = 900 * 1024;
+// Still pictures are shrunk in the browser first; animated ones (GIF, animated WebP, APNG) are kept as they
+// are so they stay animated, so they can be bigger. D1 keeps up to 2,000,000 bytes in one row.
+const AVATAR_MAX = 1536 * 1024;
+const BANNER_MAX = 1900000;
 const RECOVERY_COUNT = 10;
 const EMAIL_FROM_DEFAULT = 'BEV <no-reply@bevbotdiscord.com>';
 const SITE_URL_DEFAULT = 'https://bevbotdiscord.com';
@@ -2565,8 +2567,10 @@ async function accountDb(env) {
       db.prepare('CREATE INDEX IF NOT EXISTS account_events_account ON account_events (account_id, at)'),
       db.prepare('CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, n INTEGER NOT NULL, reset INTEGER NOT NULL)'),
     ]);
+    try { await db.prepare('ALTER TABLE accounts ADD COLUMN granted TEXT').run(); } catch { /* already there */ }
     accountSchemaReady = true;
   }
+  databaseForBadges = db;
   return db;
 }
 
@@ -3089,18 +3093,133 @@ function profileOf(account) {
   };
 }
 
-function badgesOf(account, c, servers) {
-  const out = [];
-  const did = String(account.discord_id || '');
-  if (did && (c.mainAdminIds || []).includes(did)) out.push({ key: 'team', label: 'BEV team' });
-  else if (did && (c.adminIds || []).includes(did)) out.push({ key: 'staff', label: 'Site admin' });
-  if (servers && servers.length) out.push({ key: 'owner', label: servers.length === 1 ? 'Server owner' : `Owns ${servers.length} servers` });
-  if (account.totp || account.email_2fa) out.push({ key: 'secure', label: 'Two-step sign-in' });
-  if (account.email_verified) out.push({ key: 'verified', label: 'Verified email' });
-  if (account.created < Date.UTC(2027, 2, 1)) out.push({ key: 'early', label: 'Early member' });
-  if (account.discord_id) out.push({ key: 'discord', label: 'Discord linked' });
-  return out;
+/* ---------- badges, like Discord's: earned automatically, or given by the BEV team ---------- */
+// Tiers show only their highest badge on a profile; the account page lists every badge and how to get it.
+const DAY_MS = 86400000;
+const AGE_TIERS = [
+  [1825, 'age_5y', '👑', 'Five-year veteran', 'Had a BEV account for 5 years'],
+  [1095, 'age_3y', '💎', 'Three-year veteran', 'Had a BEV account for 3 years'],
+  [730, 'age_2y', '🏆', 'Two-year veteran', 'Had a BEV account for 2 years'],
+  [365, 'age_1y', '🎂', 'One year', 'Had a BEV account for a year'],
+  [180, 'age_6m', '🌳', 'Six months', 'Had a BEV account for 6 months'],
+  [90, 'age_3m', '🍀', 'Three months', 'Had a BEV account for 3 months'],
+  [30, 'age_1m', '🌿', 'One month', 'Had a BEV account for a month'],
+  [7, 'age_1w', '🌱', 'One week', 'Had a BEV account for a week'],
+  [0, 'age_new', '🐣', 'New here', 'Made a BEV account'],
+];
+const MEMBER_TIERS = [
+  [100000, 'members_100k', '🌍', 'Mega community', 'Own servers with BEV that have 100,000 members between them'],
+  [10000, 'members_10k', '🌆', 'Huge community', 'Own servers with BEV that have 10,000 members between them'],
+  [1000, 'members_1k', '🏙️', 'Big community', 'Own servers with BEV that have 1,000 members between them'],
+  [100, 'members_100', '🏘️', 'Community builder', 'Own servers with BEV that have 100 members between them'],
+];
+const VIEW_TIERS = [
+  [10000, 'views_10k', '🔥', 'Famous', 'Get 10,000 profile views'],
+  [1000, 'views_1k', '🌟', 'Popular', 'Get 1,000 profile views'],
+  [100, 'views_100', '👀', 'Getting noticed', 'Get 100 profile views'],
+];
+// Given by hand on the Admin page.
+const GRANTED_BADGES = [
+  ['developer', '💻', 'Developer', 'Develops BEV'],
+  ['early_developer', '🧪', 'Early developer', 'Helped develop BEV in its early days'],
+  ['bug_hunter', '🐛', 'Bug hunter', 'Found and reported a bug in BEV'],
+  ['helper', '🤝', 'Helper', 'Helps people in the BEV community'],
+  ['contributor', '🛠️', 'Contributor', 'Helped build BEV'],
+  ['translator', '🗣️', 'Translator', 'Helped translate BEV'],
+  ['partner', '💠', 'Partner', 'An official BEV partner'],
+  ['supporter', '💜', 'Supporter', 'Supported BEV'],
+  ['creator', '✅', 'Verified creator', 'A creator the BEV team has verified'],
+  ['artist', '🎨', 'Artist', 'Made art for BEV'],
+  ['event_winner', '🏅', 'Event winner', 'Won a BEV community event'],
+];
+const GRANTED_KEYS = new Set(GRANTED_BADGES.map((b) => b[0]));
+
+function ageText(ms) {
+  const days = Math.max(0, Math.floor(ms / DAY_MS));
+  if (days < 1) return 'less than a day';
+  if (days < 7) return days + (days === 1 ? ' day' : ' days');
+  if (days < 30) { const w = Math.floor(days / 7); return w + (w === 1 ? ' week' : ' weeks'); }
+  if (days < 365) { const m = Math.floor(days / 30); return m + (m === 1 ? ' month' : ' months'); }
+  const y = Math.floor(days / 365), m = Math.floor((days % 365) / 30);
+  return y + (y === 1 ? ' year' : ' years') + (m ? ', ' + m + (m === 1 ? ' month' : ' months') : '');
 }
+
+function grantedOf(account) {
+  try { return (JSON.parse(account.granted || '[]') || []).filter((k) => GRANTED_KEYS.has(k)); } catch { return []; }
+}
+
+// Things the badges need that aren't on the account row: how many accounts came first, and passkeys.
+async function badgeFacts(account) {
+  const facts = { place: null, passkeys: 0 };
+  try {
+    const db = accountSchemaReady ? databaseForBadges : null;
+    if (!db) return facts;
+    const [before, keys] = await db.batch([
+      db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE created < ?').bind(account.created),
+      db.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE account_id = ?').bind(account.id),
+    ]);
+    facts.place = ((before.results && before.results[0] && before.results[0].n) || 0) + 1;
+    facts.passkeys = (keys.results && keys.results[0] && keys.results[0].n) || 0;
+  } catch { /* badges that need these just don't show */ }
+  return facts;
+}
+let databaseForBadges = null;
+
+// Every badge: { key, icon, name, how, group, earned, desc }. `earned` badges come first, in display order.
+function badgeCatalog(account, c, servers, facts) {
+  const now = Date.now();
+  const age = now - (account.created || now);
+  const did = String(account.discord_id || '');
+  const p = profileOf(account);
+  const members = (servers || []).reduce((n, x) => n + (Number(x.members) || 0), 0);
+  const views = account.views || 0;
+  const granted = grantedOf(account);
+  const out = [];
+  const add = (group, key, icon, name, how, earned, desc) => out.push({ group, key, icon, name, how, earned: !!earned, desc: desc || how });
+  const topTier = (tiers, value) => (tiers.find(([min]) => value >= min) || [])[1];
+  // The BEV team
+  add('team', 'team', '⚡', 'BEV team', 'Runs BEV', did && (c.mainAdminIds || []).includes(did));
+  add('team', 'staff', '🧰', 'Site admin', 'Helps run the BEV website', did && !(c.mainAdminIds || []).includes(did) && (c.adminIds || []).includes(did));
+  // Given by hand
+  for (const [key, icon, name, how] of GRANTED_BADGES) add('special', key, icon, name, how, granted.includes(key), how);
+  // Firsts
+  add('first', 'original_100', '🥇', 'Original 100', 'One of the first 100 BEV accounts', facts.place && facts.place <= 100, `Account #${facts.place} on BEV`);
+  add('first', 'pioneer', '🧭', 'Pioneer', 'One of the first 1,000 BEV accounts', facts.place && facts.place > 100 && facts.place <= 1000, `Account #${facts.place} on BEV`);
+  add('first', 'early', '🌅', 'Early member', 'Made an account before 1 March 2027', account.created < Date.UTC(2027, 2, 1));
+  // Account age: only the highest one is earned
+  const ageKey = topTier(AGE_TIERS, Math.floor(age / DAY_MS));
+  for (const [, key, icon, name, how] of AGE_TIERS.slice().reverse()) {
+    add('age', key, icon, name, how, key === ageKey, `Member for ${ageText(age)} • joined ${new Date(account.created).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`);
+  }
+  // Servers
+  const owned = (servers || []).length;
+  add('community', 'owner', '🏠', 'Server owner', 'Own a server that has BEV', owned >= 1, owned === 1 ? 'Owns a server with BEV' : `Owns ${owned} servers with BEV`);
+  add('community', 'multi_owner', '🧩', 'Server collector', 'Own 3 or more servers that have BEV', owned >= 3, `Owns ${owned} servers with BEV`);
+  const memberKey = topTier(MEMBER_TIERS, members);
+  for (const [, key, icon, name, how] of MEMBER_TIERS.slice().reverse()) add('community', key, icon, name, how, key === memberKey, `${members.toLocaleString('en-GB')} members across their servers`);
+  add('community', 'listed', '🔭', 'On Find a server', 'Own a server that is listed on Find a server', (servers || []).some((x) => x.invite));
+  // Security
+  const twoStep = !!(account.totp || account.email_2fa);
+  add('security', 'verified', '✉️', 'Verified email', 'Confirm your email address', account.email_verified);
+  add('security', 'secure', '🛡️', 'Two-step sign-in', 'Turn on two-step sign-in', twoStep);
+  add('security', 'passkey', '🔐', 'Passkey', 'Add a passkey to your account', facts.passkeys > 0);
+  add('security', 'fort_knox', '🏰', 'Fort Knox', 'Confirmed email, two-step sign-in and a passkey', account.email_verified && twoStep && facts.passkeys > 0);
+  add('security', 'discord', '🔗', 'Discord linked', 'Link your Discord account', !!account.discord_id);
+  // Profile
+  const hasLinks = p.links.length;
+  add('profile', 'picture_perfect', '🖼️', 'Picture perfect', 'Add a profile picture and a banner', account.avatar_v && account.banner_v);
+  add('profile', 'storyteller', '📖', 'Storyteller', 'Write a bio of at least 50 characters', p.bio.length >= 50);
+  add('profile', 'connected', '🌐', 'Well connected', 'Add 3 or more links to your profile', hasLinks >= 3);
+  add('profile', 'complete', '✨', 'All set up', 'Fill in your picture, banner, bio, status, a link and your pronouns or location',
+    account.avatar_v && account.banner_v && p.bio && (p.status.text || p.status.emoji) && hasLinks && (p.pronouns || p.location));
+  // Profile views: only the highest one is earned
+  const viewKey = topTier(VIEW_TIERS, views);
+  for (const [, key, icon, name, how] of VIEW_TIERS.slice().reverse()) add('popular', key, icon, name, how, key === viewKey, `${views.toLocaleString('en-GB')} profile views`);
+  const order = ['team', 'special', 'first', 'age', 'community', 'security', 'popular', 'profile'];
+  return out.sort((a, b) => (b.earned - a.earned) || (order.indexOf(a.group) - order.indexOf(b.group)));
+}
+
+const badgesOf = (catalog) => catalog.filter((b) => b.earned).map(({ key, icon, name, desc, group }) => ({ key, icon, label: name, desc, group }));
 
 // Every server BEV is in, with member counts (from the bot), for profiles. Cached for 5 minutes.
 let botServerCache = { at: 0, map: null };
@@ -3156,7 +3275,10 @@ async function accountSelf(env, c, account, request) {
     sessions: (sessions.results || []).map((x) => ({ id: x.id, created: x.created, last_seen: x.last_seen, device: x.device, place: x.place, method: x.method, current: x.id === account.sid })),
     events: (events.results || []).map((e) => ({ at: e.at, kind: e.kind, detail: e.detail, place: e.place })),
     servers,
-    badges: badgesOf(account, c, servers.filter((s) => !s.hidden)),
+    ...(await (async () => {
+      const catalog = badgeCatalog(account, c, servers.filter((s) => !s.hidden), await badgeFacts(account));
+      return { badges: badgesOf(catalog), badge_catalog: catalog };
+    })()),
     sudo: (account.sudo_until || 0) > Date.now(),
     email_ready: emailReady(env),
   };
@@ -3174,7 +3296,7 @@ async function profilePublic(env, c, account, viewer) {
     ...base, private: false, public: !!account.public, banner: imageUrl('b', account), created: p.show.joined ? account.created : null,
     bio: p.bio, pronouns: p.pronouns, location: p.location, status: p.status, accent: p.accent, theme: p.theme, links: p.links, tags: p.tags,
     tz: p.show.localtime ? p.tz : null, views: p.show.views ? account.views || 0 : null,
-    badges: p.show.badges ? badgesOf(account, c, servers) : [],
+    badges: p.show.badges ? badgesOf(badgeCatalog(account, c, p.show.servers ? servers : await ownedServers(c, account), await badgeFacts(account))) : [],
     servers, featured: servers.find((s) => s.id === p.featured) || null,
     discord: p.show.discord && discordUser ? { username: discordUser.username, name: discordUser.name, avatar: discordAvatarUrl(discordUser, 64) } : null,
   };
@@ -3307,7 +3429,7 @@ async function accountApi(request, env, c, url, secure, s, ctx) {
   const me = s.account;
   if (!ACCOUNT_PUBLIC.has(path) && !me) return json({ error: 'signed_out' }, 401);
   if (ACCOUNT_SUDO.has(path) && !((me.sudo_until || 0) > Date.now())) return json({ error: 'confirm_needed' }, 403);
-  const body = post ? (await readJson(request, path === '/api/account/avatar' || path === '/api/account/banner' ? 1400 * 1024 : 16 * 1024)) || {} : {};
+  const body = post ? (await readJson(request, path === '/api/account/avatar' || path === '/api/account/banner' ? 2600 * 1024 : 16 * 1024)) || {} : {};
   const ip = clientIp(request);
 
   /* ----- public ----- */
@@ -3705,10 +3827,16 @@ async function accountApi(request, env, c, url, secure, s, ctx) {
       try { du = me.discord ? JSON.parse(me.discord) : null; } catch { du = null; }
       const src = discordAvatarUrl(du, 256);
       if (!src) return json({ error: 'no_discord_avatar' }, 400);
-      try {
-        const r = await fetch(src, { signal: AbortSignal.timeout(8000) });
-        if (r.ok) bytes = new Uint8Array(await r.arrayBuffer());
-      } catch { bytes = null; }
+      // An animated Discord picture is brought over animated (as a GIF), unless it's too big; then as a still one.
+      const tries = /^a_/.test(String(du.avatar)) ? [src.replace('.png?', '.gif?'), src] : [src];
+      for (const u of tries) {
+        try {
+          const r = await fetch(u, { signal: AbortSignal.timeout(8000) });
+          if (r.ok) bytes = new Uint8Array(await r.arrayBuffer());
+        } catch { bytes = null; }
+        if (bytes && bytes.length <= AVATAR_MAX) break;
+        bytes = null;
+      }
       if (!bytes) return json({ error: 'import_failed' }, 502);
     } else {
       const m = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(String(body.image || ''));
@@ -3844,7 +3972,7 @@ async function accountsByDiscord(env, ids) {
   return out;
 }
 
-const ADMIN_ACCOUNT_ACTIONS = ['disable', 'enable', 'signout', 'clear_profile', 'clear_avatar', 'clear_banner'];
+const ADMIN_ACCOUNT_ACTIONS = ['disable', 'enable', 'signout', 'clear_profile', 'clear_avatar', 'clear_banner', 'grant_badge', 'revoke_badge'];
 
 async function adminAccounts(request, env, c, url, s) {
   const db = await accountDb(env);
@@ -3855,11 +3983,11 @@ async function adminAccounts(request, env, c, url, s) {
     const rows = q
       ? await db.prepare('SELECT * FROM accounts WHERE username_lc LIKE ?1 OR email_lc LIKE ?1 OR lower(display_name) LIKE ?1 OR discord_id = ?2 ORDER BY created DESC LIMIT 50').bind('%' + q.replace(/[%_]/g, '') + '%', q).all()
       : await db.prepare('SELECT * FROM accounts ORDER BY created DESC LIMIT 50').all();
-    return json({ total: total ? total.n : 0, accounts: (rows.results || []).map((a) => {
+    return json({ total: total ? total.n : 0, grantable: GRANTED_BADGES.map(([key, icon, name]) => ({ key, icon, name })), accounts: (rows.results || []).map((a) => {
       let du = null;
       try { du = a.discord ? JSON.parse(a.discord) : null; } catch { du = null; }
       return { id: a.id, username: a.username, display_name: a.display_name, email: maskEmail(a.email), email_verified: !!a.email_verified, created: a.created,
-        last_login: a.last_login || null, public: !!a.public, disabled: !!a.disabled, two_step: !!(a.totp || a.email_2fa), avatar: imageUrl('a', a),
+        last_login: a.last_login || null, public: !!a.public, disabled: !!a.disabled, two_step: !!(a.totp || a.email_2fa), avatar: imageUrl('a', a), granted: grantedOf(a),
         discord: du ? { id: du.id, username: du.username } : null };
     }) });
   }
@@ -3868,6 +3996,15 @@ async function adminAccounts(request, env, c, url, s) {
   const action = String(body.action || '');
   const target = await accountBy(db, 'id', String(body.id || ''));
   if (!target || !ADMIN_ACCOUNT_ACTIONS.includes(action)) return json({ error: 'bad_request' }, 400);
+  if (action === 'grant_badge' || action === 'revoke_badge') {
+    const badge = String(body.badge || '');
+    if (!GRANTED_KEYS.has(badge)) return json({ error: 'bad_request' }, 400);
+    const have = new Set(grantedOf(target));
+    if (action === 'grant_badge') have.add(badge); else have.delete(badge);
+    await db.prepare('UPDATE accounts SET granted = ? WHERE id = ?').bind(JSON.stringify([...have]), target.id).run();
+    await logEvent(db, target.id, action === 'grant_badge' ? 'badge_given' : 'badge_taken', GRANTED_BADGES.find((b) => b[0] === badge)[2], null);
+    return json({ ok: true, granted: [...have] });
+  }
   if (action === 'disable') {
     await db.prepare('UPDATE accounts SET disabled = 1 WHERE id = ?').bind(target.id).run();
     await db.prepare('DELETE FROM account_sessions WHERE account_id = ?').bind(target.id).run();

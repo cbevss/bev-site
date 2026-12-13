@@ -3,7 +3,6 @@
   'use strict';
   var A = root.BEVAcct, $ = A.$, el = A.el, doc = root.document;
   var name = decodeURIComponent((root.location.pathname.match(/^\/u\/([^/]+)/) || [])[1] || '');
-  var BADGE_ICONS = { team: '🛡️', staff: '🧰', owner: '👑', secure: '🔒', verified: '✉️', early: '🌱', discord: '🔗' };
 
   function avatarNode(url, label, cls) {
     if (url) { var i = el('img', cls); i.src = url; i.alt = ''; return i; }
@@ -58,7 +57,7 @@
     st.hidden = !(p.status && (p.status.text || p.status.emoji));
     if (!st.hidden) st.textContent = [p.status.emoji, p.status.text].filter(Boolean).join(' ');
     var badges = $('pfbadges'); badges.replaceChildren();
-    (p.badges || []).forEach(function (b) { badges.append(el('span', 'acbadge b-' + b.key, (BADGE_ICONS[b.key] || '🏅') + ' ' + b.label)); });
+    (p.badges || []).forEach(function (b) { badges.append(A.badgeIcon(b)); });
     var bio = $('pfbio');
     bio.hidden = !p.bio;
     bio.textContent = p.bio || '';
