@@ -12,7 +12,8 @@
     passkey_added: '🔐 Passkey added', passkey_removed: '🔐 Passkey removed', discord_linked: '🔗 Discord linked', discord_unlinked: '🔗 Discord unlinked',
     signed_out_device: '🚪 Signed out a device', admin_disable: '⛔ Switched off by the BEV team', admin_enable: '✅ Switched back on by the BEV team',
     admin_signout: '🚪 Signed out by the BEV team', admin_clear_profile: '🧹 Profile cleared by the BEV team', admin_clear_avatar: '🧹 Picture removed by the BEV team',
-    admin_clear_banner: '🧹 Banner removed by the BEV team', badge_given: '🏅 Badge given by the BEV team', badge_taken: '🏅 Badge taken away by the BEV team' };
+    admin_clear_banner: '🧹 Banner removed by the BEV team', badge_given: '🏅 Badge given by the BEV team', badge_taken: '🏅 Badge taken away by the BEV team',
+    admin_ban: '🔨 Banned by the BEV team', admin_unban: '✅ Ban lifted by the BEV team' };
   var METHODS = { password: 'Password', passkey: 'Passkey', discord: 'Discord', totp: 'Password + app code', recovery: 'Password + recovery code', email: 'Password + email code' };
 
   function when(t) { return t ? new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'never'; }
@@ -45,7 +46,7 @@
     $('achello').textContent = me.display_name;
     $('acuser').textContent = '@' + me.username;
     $('acview').href = '/u/' + me.username;
-    var fresh = avatarNode(me.avatar, me.display_name, 'acavbig');
+    var fresh = avatarNode(me.avatar || me.avatar_fallback, me.display_name, 'acavbig');
     fresh.id = 'acav';
     $('acav').replaceWith(fresh);
     drawProfile(); drawAccount(); drawSecurity(); drawConnections(); drawServers();
@@ -104,7 +105,7 @@
     drawImages();
   }
   function drawImages() {
-    var a = $('pavatar'); a.replaceChildren(avatarNode(me.avatar, me.display_name, 'acavbig'));
+    var a = $('pavatar'); a.replaceChildren(avatarNode(me.avatar || me.avatar_fallback, me.display_name, 'acavbig'));
     $('pavremove').hidden = !me.avatar;
     $('pavdiscord').hidden = !(me.discord && me.discord.avatar_url);
     var b = $('pbanner');
