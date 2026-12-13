@@ -2527,7 +2527,7 @@ const ACCOUNT_TTL = 30 * 86400;               // seconds a sign-in lasts
 const SUDO_MS = 10 * 60 * 1000;               // how long a "confirm it's you" lasts for sensitive changes
 const USERNAME_RE = /^[a-z0-9_.]{3,20}$/;
 const USERNAME_EVERY = 7 * 86400 * 1000;      // usernames can change once a week
-const RESERVED_NAMES = new Set(['admin', 'administrator', 'bev', 'bevbot', 'bev_bot', 'support', 'help', 'root', 'system', 'staff', 'mod',
+const RESERVED_NAMES = new Set(['admin', 'administrator', 'bevbot', 'bev_bot', 'support', 'help', 'root', 'system', 'staff', 'mod',
   'moderator', 'official', 'owner', 'api', 'login', 'signup', 'signin', 'logout', 'account', 'accounts', 'settings', 'dashboard', 'discord',
   'everyone', 'here', 'null', 'undefined', 'me', 'you', 'user', 'users', 'profile', 'security', 'team', 'bevteam', 'premium', 'billing']);
 const PROFILE_THEMES = ['midnight', 'aurora', 'ember', 'forest', 'ocean', 'rose', 'gold', 'mono'];

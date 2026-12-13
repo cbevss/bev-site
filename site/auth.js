@@ -152,9 +152,9 @@
     });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
-      if (!$('uagree').checked) return A.note(msg, 'Agree to the Terms of Service and Privacy Policy to make an account.', false);
+      if (!$('uagree').checked) return A.note(msg, 'Agree to the Terms of Service and Privacy Policy to create an account.', false);
       var btn = $('ugo');
-      A.busy(btn, true, 'Making your account…');
+      A.busy(btn, true, 'Creating your account…');
       A.api('/api/account/signup', { username: clean(user.value) || user.placeholder, display_name: display.value, email: $('uemail').value, password: pw.value,
         lang: doc.documentElement.lang || 'en' }).then(function (r) {
         A.busy(btn, false);
