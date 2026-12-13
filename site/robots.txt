@@ -3,6 +3,7 @@ Allow: /
 Disallow: /dashboard
 Disallow: /admin
 Disallow: /admin-suggestions
+Disallow: /licenses
 Disallow: /servers
 Disallow: /jail-requests
 Disallow: /premium

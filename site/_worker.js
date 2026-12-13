@@ -63,6 +63,7 @@ const NOT_A_PERSON = /bot|crawl|spider|slurp|preview|monitor|uptime|curl|wget|py
 const STATIC_FILE = /^\/[\w.-]+\.(?:css|js|png|jpe?g|gif|svg|ico|webp|txt|xml|webmanifest|woff2?)$/;
 const DASHBOARD_PATHS = new Set(['/dashboard', '/dashboard/', '/dashboard.html', '/jail-requests', '/jail-requests/', '/jail-requests.html']);
 const ADMIN_PATHS = new Set(['/admin', '/admin/', '/admin.html', '/admin-suggestions', '/admin-suggestions/', '/admin-suggestions.html', '/admin-support', '/admin-support/', '/admin-support.html']);
+const LICENSE_PATHS = new Set(['/licenses', '/licenses/', '/licenses.html']);
 const BANNER_STYLES = ['info', 'warning', 'success'];
 
 class Upstream extends Error {
@@ -475,7 +476,7 @@ async function publicApi(request, c, url, env) {
 const PRIVATE = { '/api/suggest': ['POST'], '/api/me': ['GET'], '/api/servers': ['GET'], '/api/config': ['GET', 'POST'], '/api/level-roles': ['GET', 'POST'], '/api/messages': ['POST'],
                   '/api/action': ['POST'], '/api/members': ['GET'], '/api/access-stamp': ['GET'], '/api/preview': ['POST'], '/api/bracket': ['GET'],
                   '/api/support/mine': ['GET'], '/api/support/new': ['POST'], '/api/support/ticket': ['GET'], '/api/support/topic': ['POST'],
-                  '/api/support/send': ['POST'], '/api/support/close': ['POST'], '/api/appeal': ['GET', 'POST'] };
+                  '/api/support/send': ['POST'], '/api/support/close': ['POST'], '/api/appeal': ['GET', 'POST'], '/api/licenses': ['GET', 'POST'] };
 
 // The website in other languages: the browser sends the English text on the page, BEV answers with translations
 // (made once with its AI, then kept). Kept here too, so busy pages don't ask the bot again.
@@ -533,6 +534,47 @@ async function linkProxy(request, c, url) {
   }
 }
 
+/* ---------- Breach Plus licenses ---------- */
+
+// The Breach app asking about its license. It has no sign-in: the bot checks its license key and its PC's proof itself.
+const BREACH_PATH = /^\/api\/breach\/(?:start|activate|check)$/;
+async function breachProxy(request, c, url) {
+  if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+  if (!c.botApiBase) return json({ error: 'not_configured' }, 503);
+  if (Number(request.headers.get('content-length') || '0') > 8192) return json({ error: 'too_large' }, 413);
+  const body = await request.text();
+  if (body.length > 8192) return json({ error: 'too_large' }, 413);
+  try {
+    const r = await fetch(c.botApiBase + url.pathname, {
+      method: 'POST', body, signal: AbortSignal.timeout(70000),
+      headers: { 'content-type': 'application/json', 'x-app-address': request.headers.get('cf-connecting-ip') || '' },
+    });
+    return new Response(await r.text(), { status: r.status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  } catch {
+    return json({ error: 'bot_unreachable' }, 502);
+  }
+}
+
+// The /licenses page. Who is asking comes from their sign-in, never the page. Whether they may is decided by the bot:
+// only its owner and the people they picked, so being a site admin or a server's admin isn't enough.
+const LICENSE_ACTIONS = new Set(['approve', 'deny', 'send', 'grant', 'replace', 'reset', 'disable', 'enable', 'manager']);
+async function licensesApi(request, c, session) {
+  const viewer = String(session.user.id);
+  let res;
+  if (request.method === 'GET') {
+    res = await bot(c, '/api/breach-admin?viewer_id=' + viewer);
+  } else {
+    const body = await readJson(request, 2000);
+    if (!body || !LICENSE_ACTIONS.has(body.action)) return json({ error: 'bad_request' }, 400);
+    res = await bot(c, '/api/breach-admin', { method: 'POST', body: JSON.stringify({
+      viewer_id: viewer, viewer_name: session.user.username || session.user.name, action: body.action, id: str(body.id, 20), user: str(body.user, 100),
+      days: str(body.days, 5), grant: body.grant === true, manage: body.manage === true }) });
+  }
+  if (res.status === 404) return json({ error: 'bot_outdated' }, 501);
+  if (res.status === 502 && res.data) return json({ error: 'bot_error', message: str(res.data.error) }, 502);
+  return botAnswer(res) || json(res.data);
+}
+
 async function api(request, c, url, secure, s, env) {
   const path = url.pathname;
   if (LINK_PATH.test(path)) return linkProxy(request, c, url);
@@ -558,6 +600,7 @@ async function api(request, c, url, secure, s, env) {
   if (!session.tok && path !== '/api/suggest' && !path.startsWith('/api/support/') && path !== '/api/appeal' && path !== '/api/bracket') return json({ error: 'discord_relink' }, 403);
   if (path === '/api/suggest') return sendSuggestion(request, c, s);
   if (path === '/api/appeal') return banAppeal(request, c, url, s);
+  if (path === '/api/licenses') return licensesApi(request, c, session);
   if (path.startsWith('/api/support/')) return supportChat(request, c, url, s, path);
   // A tournament bracket: anyone signed in can ask, and the bot only answers members of that server.
   if (path === '/api/bracket') {
@@ -4106,6 +4149,9 @@ export default {
       if (path === '/llms.txt' && (request.method === 'GET' || request.method === 'HEAD')) return withSecurity(await llmsTxt(request, env, c));
       if (STATIC_FILE.test(path)) return env.ASSETS.fetch(request);
 
+      // The Breach app checks its license even while the website is in maintenance.
+      if (BREACH_PATH.test(path)) return withSecurity(await breachProxy(request, c, url));
+
       const site = await loadSite(env);
       applyAdmins(c, site);
       const account = await readAccount(request, env, c, secure);
@@ -4127,6 +4173,12 @@ export default {
       if (path === '/api/profile' || path === '/api/account' || path.startsWith('/api/account/')) return withSecurity(await accountApi(request, env, c, url, secure, s, ctx));
       if (path.startsWith('/api/')) return withSecurity(await api(request, c, url, secure, s, env));
       if (DASHBOARD_PATHS.has(path)) return await dashboardPage(request, env, ctx, c, secure, s);
+      if (LICENSE_PATHS.has(path)) {
+        // Someone who manages keys doesn't need a server of their own, only a Discord sign-in. The bot decides the rest.
+        if (!account) return withSecurity(redirect('/login?back=/licenses', [hintCookie(false, secure)]));
+        if (!session || !session.tok) return withSecurity(redirect('/account?need=discord#connections'));
+        return await servePage(request, env, ctx, s, { noStore: true });
+      }
       if (ADMIN_PATHS.has(path)) return await adminPage(request, env, ctx, secure, s);
       // A profile: /u/<username> shows profile.html, which loads the profile itself.
       if (/^\/u\/[A-Za-z0-9_.]{3,20}\/?$/.test(path)) {
