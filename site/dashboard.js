@@ -297,9 +297,28 @@
       if (accessWatch.stamp === null) { accessWatch.stamp = stamp; return; }
       if (stamp === accessWatch.stamp) return;
       accessWatch.guild = null;
-      say('This server’s dashboard access changed. Reloading…');
-      request('/api/servers?fresh=1').then(function () { root.location.reload(); });
+      reloadSoon();
     });
+  }
+
+  // A banner that counts down, then reloads, so nobody wonders why the page jumped.
+  function reloadSoon() {
+    var bar = $('accessbar');
+    var left = 10;
+    function draw() {
+      if (!bar) return;
+      bar.textContent = '🔑 Your access to this server’s dashboard changed. Reloading in ' + left + ' second' + (left === 1 ? '' : 's') + '…';
+      bar.hidden = false;
+    }
+    draw();
+    say('Your access to this server’s dashboard changed. Reloading in 10 seconds.');
+    var t = root.setInterval(function () {
+      left -= 1;
+      if (left > 0) return draw();
+      root.clearInterval(t);
+      if (bar) bar.textContent = '🔑 Reloading…';
+      request('/api/servers?fresh=1').then(function () { root.location.reload(); });
+    }, 1000);
   }
 
   function useConfig(config) {
@@ -1002,6 +1021,14 @@
       node.id = id;
       inputs[fd.key] = node;
       cell.append(label, node);
+      // Text boxes with suggestions (like the server's shop items) offer them as you type, and still take anything.
+      if (node.tagName === 'INPUT' && Array.isArray(fd.suggestions) && fd.suggestions.length) {
+        var dl = el('datalist');
+        dl.id = id + '-list';
+        fd.suggestions.slice(0, 200).forEach(function (v) { var o = el('option'); o.value = String(v); dl.append(o); });
+        node.setAttribute('list', dl.id);
+        cell.append(dl);
+      }
       form.append(cell);
     });
     var go = el('button', 'mini go' + (b.danger ? ' danger' : ''), (b.emoji ? b.emoji + ' ' : '') + b.label.replace(/…$/, ''));
@@ -1274,17 +1301,28 @@
           var what = el('div', 'minvw');
           what.append(el('b', 'notr', it.name), el('span', 'minvq', '× ' + Number(it.qty).toLocaleString()));
           if (it.about) what.append(el('span', 'minva', it.about.replace(/<@&\d+>/g, 'a role')));
+          var amt = el('input', 'field num minvamt');
+          amt.type = 'number';
+          amt.min = 1;
+          amt.max = it.qty;
+          amt.value = it.qty;
+          amt.inputMode = 'numeric';
+          amt.setAttribute('aria-label', 'How many ' + it.name + ' to remove');
           var x = el('button', 'mini rmred', 'Remove');
           x.type = 'button';
-          x.setAttribute('aria-label', 'Remove all ' + it.name + ' from ' + (current ? current.display : 'them'));
+          x.setAttribute('aria-label', 'Remove ' + it.name + ' from ' + (current ? current.display : 'them'));
           x.addEventListener('click', function () {
-            if (!root.confirm('Remove all ' + Number(it.qty).toLocaleString() + '× ' + it.name + ' from ' + (current ? current.display : 'them') + '?')) return;
+            var n = Math.floor(Number(amt.value));
+            if (!(n >= 1)) { amt.focus(); return; }
+            n = Math.min(n, Number(it.qty));
+            var all = n >= Number(it.qty);
+            if (!root.confirm('Remove ' + (all ? 'all ' : '') + n.toLocaleString() + '× ' + it.name + ' from ' + (current ? current.display : 'them') + '?')) return;
             x.disabled = true;
             x.textContent = 'Removing…';
             request('/api/action', {
               method: 'POST',
               headers: { accept: 'application/json', 'content-type': 'application/json' },
-              body: JSON.stringify({ guild_id: state.guild, owner: 'members', action: 'item_remove', values: { member: current.id, item: it.name } })
+              body: JSON.stringify({ guild_id: state.guild, owner: 'members', action: 'item_remove', values: { member: current.id, item: it.name, amount: all ? '' : String(n) } })
             }).then(function (r) {
               if (r.status === 200 && r.data && r.data.data) { drawSummary(r.data.data); fill(); say(r.data.note || 'Removed.'); return; }
               x.disabled = false;
@@ -1292,7 +1330,7 @@
               li.append(el('span', 'miss', ' ' + ((r.data && r.data.message) || errorText(r))));
             });
           });
-          li.append(what, x);
+          li.append(what, amt, x);
           list.append(li);
         });
         box.append(list);
@@ -4941,6 +4979,11 @@
       });
     });
     $('find').addEventListener('input', applyFind);
+    $('closeall').addEventListener('click', function () {
+      doc.querySelectorAll('details.fset').forEach(function (d) { d.removeAttribute('data-findopen'); d.open = false; });
+      storeOpenCards({});
+      say('Closed every card’s settings.');
+    });
     doc.querySelectorAll('#ffilter .ffbtn').forEach(function (b) { b.addEventListener('click', function () { setFilter(b.getAttribute('data-filter')); }); });
     // Enter jumps to the first matching setting (or the first matching card).
     $('find').addEventListener('keydown', function (e) {
