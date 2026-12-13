@@ -2030,3 +2030,15 @@ html.langlock,html.langlock body{overflow:hidden;overscroll-behavior:none}
 @media(max-width:700px){.sscols{grid-template-columns:minmax(0,1fr)}}
 .sswho{white-space:normal;overflow-wrap:anywhere}
 .ssuser{margin-left:6px;font-size:12px;color:var(--mut,#8B95B0);opacity:.85}
+/* Member tools → Inventory items: every item with a red Remove button */
+.minvbox{margin:0 0 4px;flex:1 0 100%;width:100%}
+.minvrm{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.minvrm li{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px;border:1px solid rgba(255,255,255,.1);border-radius:10px}
+.minvrm .minvw{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;flex:1 1 220px;min-width:0}
+.minvrm .minvw .minva{flex-basis:100%}
+.minvrm .minvw b{overflow-wrap:anywhere}
+.mini.rmred{min-height:40px;padding:0 16px;font-size:14px;font-family:inherit;cursor:pointer;color:#fff;background:#DC2626;border:1px solid #EF4444;flex:none}
+.mini.rmred:hover{background:#B91C1C;border-color:#F87171;color:#fff}
+.mini.rmred:disabled{opacity:.6;cursor:default}
+.minvrm .minvamt{width:96px;max-width:96px;flex:none;min-height:40px;padding:0 10px}
+.accessbar{position:fixed;top:12px;left:50%;transform:translateX(-50%);width:min(640px,calc(100% - 24px));z-index:1000;margin:0;text-align:center;padding:12px 16px;border:1px solid rgba(255,200,90,.7);border-radius:12px;background:#3a2a00;color:#FDE68A;font-size:15px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.4)}
