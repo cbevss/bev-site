@@ -237,7 +237,7 @@
           icon.replaceChildren(avatar(s.icon && /^(a_)?[0-9a-f]{32}$/.test(s.icon) ? 'https://cdn.discordapp.com/icons/' + guild + '/' + s.icon + '.png?size=64' : null, s.name, 'jrtiny'));
         }
       }
-      if (r.status === 401) { root.location.assign('/auth/login'); return; }
+      if (r.status === 401) { root.location.assign('/login?back=' + encodeURIComponent(root.location.pathname)); return; }
       if (r.status !== 200) {
         if (!quiet) fail("Couldn't load the requests", errorText(r));
         return;

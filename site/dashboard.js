@@ -172,7 +172,7 @@
     var retry = $('retry');
     if (r.status === 401) {
       retry.textContent = 'Sign in again';
-      retry.onclick = function () { root.location.assign('/auth/login'); };
+      retry.onclick = function () { root.location.assign('/login?back=/dashboard'); };
     } else {
       retry.textContent = 'Try again';
       retry.onclick = function () { state.guild ? loadGuild(state.guild) : boot(); };
@@ -262,7 +262,10 @@
     $('slow').hidden = true;
     show('busy');
     var slow = root.setTimeout(function () { $('slow').hidden = false; }, 6000);
-    request('/api/config?guild_id=' + encodeURIComponent(id)).then(function (r) {
+    // The owner's language and time zone go along, so a server on Automatic time zone uses theirs.
+    var tz = '';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { tz = ''; }
+    request('/api/config?guild_id=' + encodeURIComponent(id) + '&lang=' + encodeURIComponent(doc.documentElement.lang || 'en') + '&tz=' + encodeURIComponent(tz)).then(function (r) {
       root.clearTimeout(slow);
       if (token !== state.token) return;   // another server was picked meanwhile
       if (r.status !== 200 || !r.data || !Array.isArray(r.data.features)) return fail(r, 'Couldn’t load the settings');
@@ -4936,7 +4939,7 @@
     show('busy');
     $('busyh').textContent = 'Loading your servers';
     request('/api/servers').then(function (r) {
-      if (r.status === 401) { root.location.assign('/auth/login'); return; }
+      if (r.status === 401) { root.location.assign('/login?back=/dashboard'); return; }
       if (r.status !== 200) return fail(r, 'Couldn’t load your servers');
       state.user = r.data.user || {};
       state.servers = Array.isArray(r.data.servers) ? r.data.servers : [];

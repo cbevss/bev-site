@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="/styles.css?v=66a0b3e5d7">
+<link rel="stylesheet" href="/styles.css?v=96d1a95137">
 </head>
 <body class="servers">
 <a class="skip" href="#main">Skip to content</a>
@@ -40,13 +40,13 @@
 <a class="tab" href="/status.html" data-status>Status</a>
 <a class="tab" href="/support.html">Support</a>
 </nav>
-<div class="navbtns"><a class="mini join" href="https://discord.gg/cbevs" target="_blank" rel="noopener noreferrer">Join Discord</a> <a class="mini" href="https://discord.com/oauth2/authorize?client_id=1562204643755429980&amp;permissions=8&amp;integration_type=0&amp;scope=bot+applications.commands" target="_blank" rel="noopener noreferrer">Add to server</a> <a class="mini" id="navin" href="/auth/login">Sign in with Discord</a> <div class="acct" id="acct" hidden><span class="acctme" id="navme" hidden><span class="av xs" id="navav" aria-hidden="true"></span> <span class="accttx"><span class="acctlab">Signed in as</span> <b id="navname"></b></span></span> <button class="acctout" id="navout" type="button">Sign out</button></div></div>
+<div class="navbtns"><a class="mini join" href="https://discord.gg/cbevs" target="_blank" rel="noopener noreferrer">Join Discord</a> <a class="mini" href="https://discord.com/oauth2/authorize?client_id=1562204643755429980&amp;permissions=8&amp;integration_type=0&amp;scope=bot+applications.commands" target="_blank" rel="noopener noreferrer">Add to server</a> <a class="mini" id="navin" href="/login">Sign in</a> <div class="acct" id="acct" hidden><span class="acctme" id="navme" hidden><span class="av xs" id="navav" aria-hidden="true"></span> <span class="accttx"><span class="acctlab">Signed in as</span> <b id="navname"></b></span></span> <button class="acctout" id="navout" type="button">Sign out</button></div></div>
 </header>
 
 <div class="wrap head">
 <div class="tag mono rise">My servers</div>
 <h1 class="disp rise d1">Add <span class="bevword">BEV</span> to a server you manage</h1>
-<p class="lead rise d2">Sign in with Discord to see the servers where you are an administrator. Open the dashboard for the ones that have BEV, and add BEV to the rest with one click.</p>
+<p class="lead rise d2">Sign in to your BEV account (with Discord linked) to see the servers where you are an administrator. Open the dashboard for the ones that have BEV, and add BEV to the rest with one click.</p>
 <ol class="flow rise d3" aria-label="Steps">
 <li id="f1"><span class="n">1</span>Sign in</li>
 <li id="f2"><span class="n">2</span>Your servers</li>
@@ -68,7 +68,7 @@
 <section id="out" class="panel" hidden>
 <h2 class="disp">Sign in to see your servers</h2>
 <p>BEV asks Discord for your username and your server list, and nothing else. Nothing is saved to a database. You stay signed in for two hours through an encrypted cookie.</p>
-<span class="ctaw"><a class="cta" href="/auth/login"><span class="plus"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><span>Sign in with Discord</span></a></span>
+<span class="ctaw"><a class="cta" href="/login?back=/servers.html"><span class="plus"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><span>Sign in</span></a></span>
 <p class="note">Prefer not to sign in? <a class="inl" href="https://discord.com/oauth2/authorize?client_id=1562204643755429980&amp;permissions=8&amp;integration_type=0&amp;scope=bot+applications.commands" target="_blank" rel="noopener noreferrer">Add BEV the usual way</a>.</p>
 </section>
 
@@ -84,7 +84,7 @@
 <section id="err" class="panel deny" hidden>
 <h2 class="disp" id="errh">Sign-in did not finish</h2>
 <p id="errmsg" role="alert"></p>
-<a class="mini" id="errretry" href="/auth/login">Try again</a>
+<a class="mini" id="errretry" href="/login?back=/servers.html">Try again</a>
 </section>
 
 <section id="in" hidden>
@@ -124,9 +124,9 @@
 <nav class="llinks" aria-label="Legal"><a href="/terms">Terms of Service</a> <a href="/privacy">Privacy Policy</a> <a href="mailto:bevbotsupport@gmail.com">bevbotsupport@gmail.com</a></nav>
 </footer>
 
-<script src="/updates.js?v=60a7f88429" defer></script>
-<script src="/nav.js?v=97cda7a200" defer></script>
-<script src="/supportchat.js?v=56ad3f5691" defer></script>
-<script src="/servers.js?v=bb34518f91" defer></script>
+<script src="/updates.js?v=72a3a1aad2" defer></script>
+<script src="/nav.js?v=9856c76f0d" defer></script>
+<script src="/supportchat.js?v=a2936a4c47" defer></script>
+<script src="/servers.js?v=91b4539f71" defer></script>
 </body>
 </html>

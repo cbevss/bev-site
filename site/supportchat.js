@@ -78,9 +78,9 @@
     if (state.signedOut) {
       panel.append(header('BEV Support', 'Here to help'));
       var body = el('div', 'bcbody bccenter');
-      body.append(el('p', null, 'Sign in with Discord to open a support ticket and see your old ones.'));
-      var a = el('a', 'mini bcsign', 'Sign in with Discord');
-      a.href = '/auth/login';
+      body.append(el('p', null, 'Sign in to open a support ticket and see your old ones.'));
+      var a = el('a', 'mini bcsign', 'Sign in');
+      a.href = '/login?back=' + encodeURIComponent(root.location.pathname);
       body.append(a);
       panel.append(body);
       return;

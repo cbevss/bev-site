@@ -81,12 +81,15 @@
   }
   function rememberMe(user) {
     try {
-      if (user) root.sessionStorage.setItem('bev_me', JSON.stringify({ id: String(user.id), name: String(user.name), avatar: user.avatar || null }));
+      if (user) root.sessionStorage.setItem('bev_me', JSON.stringify({ id: String(user.id), name: String(user.name), avatar: user.avatar || null,
+        picture: user.picture || null, username: user.username || null, account: !!user.account }));
       else root.sessionStorage.removeItem('bev_me');
     } catch (e) { /* storage blocked: the name still appears once /api/me answers */ }
   }
 
   function pictureUrl(user) {
+    // A BEV account's own picture first (served by this site), then the linked Discord picture.
+    if (typeof user.picture === 'string' && /^\/img\/a\/[A-Za-z0-9_-]+\?v=\d+$/.test(user.picture)) return user.picture;
     var ok = /^\d{5,25}$/.test(String(user.id)) && typeof user.avatar === 'string' && /^(a_)?[0-9a-f]{32}$/.test(user.avatar);
     return ok ? 'https://cdn.discordapp.com/avatars/' + user.id + '/' + user.avatar + '.png?size=64' : null;
   }
@@ -100,8 +103,40 @@
     return span;
   }
 
-  function showMe(user) {
+  // "Signed in as" opens the account page.
+  function meLink() {
     var me = doc.getElementById('navme');
+    if (!me || me.tagName === 'A') return me;
+    var a = doc.createElement('a');
+    a.className = me.className;
+    a.id = 'navme';
+    a.href = '/account';
+    a.title = 'Your account';
+    a.hidden = me.hidden;
+    while (me.firstChild) a.appendChild(me.firstChild);
+    me.replaceWith(a);
+    return a;
+  }
+
+  // The top bar's Sign in button goes to the BEV account sign-in page.
+  function signInButton() {
+    var b = doc.getElementById('navin');
+    if (!b) return;
+    if (b.getAttribute('href') === '/auth/login') b.setAttribute('href', '/login');
+    if (/Sign in with Discord/.test(b.textContent)) b.textContent = 'Sign in';
+    var here = root.location.pathname + root.location.search;
+    if (!/^\/(login|signup|forgot|reset|verify)?$/.test(root.location.pathname) && here !== '/') b.setAttribute('href', '/login?back=' + encodeURIComponent(here));
+  }
+
+  // What /api/me says, as the top bar shows it: the account's display name and picture.
+  function fromMe(d) {
+    if (d && d.account) return { id: d.user && d.user.id ? String(d.user.id) : 'acct:' + d.account.username, name: d.account.display_name,
+      username: d.account.username, picture: d.account.avatar || null, avatar: d.user ? d.user.avatar : null, account: true };
+    return d && d.user && d.user.name ? d.user : null;
+  }
+
+  function showMe(user) {
+    var me = meLink();
     if (!me) return;
     if (!user || typeof user.name !== 'string' || !user.name) { me.hidden = true; return; }
     var name = doc.getElementById('navname');
@@ -161,8 +196,7 @@
         clearFlag();
         btn.disabled = false;
         doc.dispatchEvent(new root.Event('bev:signedout'));
-        if (/^\/dashboard/.test(root.location.pathname)) root.location.assign('/servers.html');
-        else if (/^\/admin/.test(root.location.pathname)) root.location.assign('/');
+        if (/^\/(dashboard|account|admin)/.test(root.location.pathname)) root.location.assign('/');
       })
       .catch(function () {
         // Still signed in, so say so instead of pretending otherwise.
@@ -290,6 +324,7 @@
 
   function boot() {
     banner();
+    signInButton();
     var out = doc.getElementById('navout');
     if (out) out.addEventListener('click', signOut);
 
@@ -298,6 +333,8 @@
       setFlag();
       show(true);
       var user = e && e.detail && e.detail.user;
+      var cached = cachedMe();
+      if (cached && cached.account) user = cached;      // the account's name and picture, not Discord's
       if (user && user.name) { rememberMe(user); showMe(user); whatsNew(user, adminHint()); }
     });
     doc.addEventListener('bev:signedout', function () { clearFlag(); show(false); });
@@ -317,7 +354,8 @@
       .then(function (d) {
         if (!d) return;
         if (typeof d.admin === 'boolean') adminTab(d.admin);
-        if (d.user && d.user.name) { setFlag(); rememberMe(d.user); showMe(d.user); whatsNew(d.user, d.admin === true); }
+        var me = fromMe(d);
+        if (me && me.name) { setFlag(); rememberMe(me); showMe(me); whatsNew(me, d.admin === true); }
       })
       .catch(function () { /* offline or backend not reachable: leave the top bar as it is */ });
   }

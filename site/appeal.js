@@ -25,7 +25,7 @@
     message('Which server?', 'Open the appeal link the server or BEV gave you. It ends with ?guild= and the server’s ID.');
     return;
   }
-  $('apsignin').href = '/auth/login?next=' + encodeURIComponent('/appeal?guild=' + guild);
+  $('apsignin').href = '/login?back=' + encodeURIComponent('/appeal?guild=' + guild);
   if (!signedIn) { show('apin'); return; }
 
   function draw(d) {

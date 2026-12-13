@@ -20,7 +20,9 @@
  * Site admins (the Discord accounts listed below) also get /admin: maintenance mode, the Discord alert, the
  * banner, visits and a connection check. That is checked here on every request, so hiding the tab is not the protection.
  *
- * Routes: /auth/login /auth/callback /auth/logout
+ * Routes: /auth/login /auth/callback /auth/logout   (Discord: signing in with a linked account, and linking one)
+ *         /login /signup /forgot /reset /verify /account /u/<username>   (BEV accounts; see ACCOUNTS below)
+ *         /api/account/* /api/profile /img/a|b/<account>   (accounts, profiles and their pictures)
  *         /api/me /api/servers /api/config /api/level-roles (GET and POST) /api/messages (POST)   (signed in)
  *         /api/leaderboard /api/status                        (public: the bot decides what is public)
  *         /api/link/* /api/owner/*                           (BEV app PC link: passed to the bot, which checks the device token)
@@ -157,22 +159,14 @@ const setCookie = (name, value, maxAge, secure) =>
 
 // A plain flag the pages read so the Dashboard tab can show straight away. It holds no secret and
 // grants nothing: every page and API call still checks the real, encrypted session.
-const hintCookie = (on, secure) =>
-  `bev_in=${on ? '1' : ''}; Path=/; SameSite=Lax; Max-Age=${on ? SESSION_TTL : 0}${secure ? '; Secure' : ''}`;
+const hintCookie = (on, secure, maxAge = SESSION_TTL) =>
+  `bev_in=${on ? '1' : ''}; Path=/; SameSite=Lax; Max-Age=${on ? maxAge : 0}${secure ? '; Secure' : ''}`;
 
 function safeEqual(a, b) {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
-}
-
-async function readSession(request, c, secure) {
-  if (!c.sessionSecret) return null;
-  const raw = readCookies(request)[cookieNames(secure).session];
-  if (!raw) return null;
-  const s = await unseal(raw, c.sessionSecret);
-  return s && typeof s.exp === 'number' && s.exp > Date.now() && typeof s.tok === 'string' && s.user ? s : null;
 }
 
 /* ---------- responses ---------- */
@@ -282,10 +276,11 @@ function login(c, url, secure) {
     '&redirect_uri=' + encodeURIComponent(url.origin + '/auth/callback');
   const next = url.searchParams.get('next') || '';
   const back = BACK_RE.test(next) ? next : '';
-  return redirect(target, [setCookie(cookieNames(secure).state, state + (back ? '|' + back : ''), STATE_TTL, secure)]);
+  const purpose = url.searchParams.get('link') === '1' ? 'link' : 'login';
+  return redirect(target, [setCookie(cookieNames(secure).state, state + '|' + back + '|' + purpose, STATE_TTL, secure)]);
 }
 
-async function callback(request, c, url, secure) {
+async function callback(request, env, c, url, secure, ctx) {
   const N = cookieNames(secure);
   const clearState = setCookie(N.state, '', 0, secure);
   const fail = (code) => redirect('/servers.html?error=' + code, [clearState]);
@@ -296,6 +291,7 @@ async function callback(request, c, url, secure) {
   const stored = readCookies(request)[N.state] || '';
   const expected = stored.split('|')[0];
   const back = BACK_RE.test(stored.split('|')[1] || '') ? stored.split('|')[1] : '';
+  const purpose = stored.split('|')[2] === 'link' ? 'link' : 'login';
   if (!state || !expected || !safeEqual(state, expected)) return fail('state');
   const code = url.searchParams.get('code');
   if (!code) return fail('state');
@@ -323,33 +319,23 @@ async function callback(request, c, url, secure) {
 
     const user = await discord('/users/@me', 'Bearer ' + token.access_token);
     if (!user || !ID_RE.test(String(user.id))) return fail('discord');
-    const session = await seal({
-      user: { id: user.id, name: String(user.global_name || user.username || 'Discord user').slice(0, 64), username: String(user.username || '').slice(0, 64) || null, avatar: user.avatar || null },
-      tok: token.access_token,
-      exp: Date.now() + SESSION_TTL * 1000,
-    }, c.sessionSecret);
-    return redirect(back || '/servers.html', [clearState, setCookie(N.session, session, SESSION_TTL, secure), hintCookie(true, secure)]);
+    const res = await discordArrived(env, c, request, url, secure, purpose, back, user, token, ctx);
+    res.headers.append('set-cookie', clearState);
+    return res;
   } catch {
     return fail('discord');
   }
 }
 
-async function logout(request, c, url, secure) {
+// Signing out ends this sign-in only. Discord stays linked to the account (unlink it on the account page).
+async function logout(request, env, c, url, secure) {
   if (request.headers.get('origin') !== url.origin) return json({ error: 'bad_origin' }, 403);
-  const session = await readSession(request, c, secure);
-  if (session) {
-    viewCache.delete(session.user.id);
-    // Ask Discord to cancel the access token too, so signing out really ends the access. Best effort.
-    try {
-      await fetch(DISCORD + '/oauth2/token/revoke', {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_id: c.clientId, client_secret: c.clientSecret, token: session.tok, token_type_hint: 'access_token' }),
-        signal: AbortSignal.timeout(5000),
-      });
-    } catch { /* the cookie is cleared either way */ }
+  const account = await readAccount(request, env, c, secure);
+  if (account) {
+    if (account.discord_id) viewCache.delete(String(account.discord_id));
+    try { await (await accountDb(env)).prepare('DELETE FROM account_sessions WHERE id = ?').bind(account.sid).run(); } catch { /* the cookie is cleared either way */ }
   }
-  return json({ ok: true }, 200, [setCookie(cookieNames(secure).session, '', 0, secure), hintCookie(false, secure)]);
+  return json({ ok: true }, 200, clearSessionCookies(secure));
 }
 
 /* ---------- talking to the bot ---------- */
@@ -424,26 +410,36 @@ let directoryCache = { at: 0, body: null };
 const INVITE_RE = /^https:\/\/discord\.gg\/[A-Za-z0-9-]{2,32}$/;
 
 // Find a server: only servers that switched on Server Listing. Cached for a minute, and every field is checked.
-async function directoryApi(c) {
-  if (directoryCache.body && Date.now() - directoryCache.at < 60000) return json(directoryCache.body);
+async function directoryList(c) {
+  if (directoryCache.body && Date.now() - directoryCache.at < 60000) return directoryCache.body.servers;
   const res = await bot(c, '/api/directory');
   if (res.status !== 200 || !res.data || !Array.isArray(res.data.servers)) {
-    if (directoryCache.body) return json(directoryCache.body);
-    return json({ error: 'bot_unreachable' }, 503);
+    if (directoryCache.body) return directoryCache.body.servers;
+    throw new Error('bot_unreachable');
   }
   const servers = res.data.servers.slice(0, 300).map((s) => ({
     id: ID_RE.test(String(s && s.id)) ? String(s.id) : '', name: str(s && s.name, 100), icon: /^https:\/\/cdn\.discordapp\.com\//.test(str(s && s.icon, 300)) ? str(s.icon, 300) : null,
     members: Number(s && s.members) || 0, description: str(s && s.description, 300),
     tags: (Array.isArray(s && s.tags) ? s.tags : []).slice(0, 5).map((t) => str(t, 20).toLowerCase()).filter(Boolean),
     invite: INVITE_RE.test(str(s && s.invite, 60)) ? s.invite : null, bumped: Number(s && s.bumped) || 0,
+    owner_id: ID_RE.test(String(s && s.owner_id)) ? String(s.owner_id) : null,
   })).filter((s) => s.id && s.name && s.invite);
   directoryCache = { at: Date.now(), body: { servers } };
-  return json(directoryCache.body);
+  return servers;
 }
 
-async function publicApi(request, c, url) {
+// The public list, with each owner's profile when they have a public BEV account (never their Discord ID).
+async function directoryApi(c, env) {
+  let servers;
+  try { servers = await directoryList(c); } catch { return json({ error: 'bot_unreachable' }, 503); }
+  let owners = new Map();
+  try { owners = await ownerProfiles(env, servers.map((s) => s.owner_id)); } catch { owners = new Map(); }
+  return json({ servers: servers.map(({ owner_id: oid, ...rest }) => ({ ...rest, owner: (oid && owners.get(oid)) || null })) });
+}
+
+async function publicApi(request, c, url, env) {
   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
-  if (url.pathname === '/api/directory') return directoryApi(c);
+  if (url.pathname === '/api/directory') return directoryApi(c, env);
   if (url.pathname === '/api/status') {
     if (statusCache.body && Date.now() - statusCache.at < 30000) return json(statusCache.body);
     const res = await bot(c, '/api/status');
@@ -542,18 +538,24 @@ async function api(request, c, url, secure, s, env) {
   if (LINK_PATH.test(path)) return linkProxy(request, c, url);
   if (path === '/api/i18n') return i18nApi(request, c, url);
   if (path === '/api/premium' || path === '/api/premium/checkout' || path === '/api/premium/manage') return premiumApi(request, env, c, url, s, path);
-  if (path === '/api/status' || path === '/api/leaderboard' || path === '/api/directory') return publicApi(request, c, url);
+  if (path === '/api/status' || path === '/api/leaderboard' || path === '/api/directory') return publicApi(request, c, url, env);
   if (!Object.prototype.hasOwnProperty.call(PRIVATE, path)) return json({ error: 'not_found' }, 404);
   if (!PRIVATE[path].includes(request.method)) return json({ error: 'method_not_allowed' }, 405);
   if (!c.sessionSecret || !c.clientSecret) return json({ error: 'not_configured' }, 503);
   if (request.method === 'POST' && request.headers.get('origin') !== url.origin) return json({ error: 'bad_origin' }, 403);
 
   const session = s.session;
-  if (!session) return json({ error: 'signed_out' }, 401, [hintCookie(false, secure)]);
-
   // Cheap on purpose: the top bar asks this on page loads, so it never calls Discord.
   // "admin" only decides whether the top bar shows the Admin tab; /admin and its API check again.
-  if (path === '/api/me') return json({ user: session.user, admin: s.admin });
+  if (path === '/api/me') {
+    if (!s.account) return json({ error: 'signed_out' }, 401, [hintCookie(false, secure)]);
+    const a = s.account;
+    return json({ user: session ? session.user : null, admin: s.admin, account: { username: a.username, display_name: a.display_name, avatar: imageUrl('a', a),
+      email_verified: !!a.email_verified, lang: a.lang || null, discord: !!a.discord_id, discord_ok: !!(session && session.tok) } });
+  }
+  if (!s.account) return json({ error: 'signed_out' }, 401, [hintCookie(false, secure)]);
+  if (!session) return json({ error: 'discord_not_linked' }, 403);
+  if (!session.tok && path !== '/api/suggest' && !path.startsWith('/api/support/') && path !== '/api/appeal' && path !== '/api/bracket') return json({ error: 'discord_relink' }, 403);
   if (path === '/api/suggest') return sendSuggestion(request, c, s);
   if (path === '/api/appeal') return banAppeal(request, c, url, s);
   if (path.startsWith('/api/support/')) return supportChat(request, c, url, s, path);
@@ -571,13 +573,14 @@ async function api(request, c, url, secure, s, env) {
   try {
     view = await loadView(session, c, path === '/api/servers' && url.searchParams.get('fresh') === '1');
   } catch (e) {
-    if (e instanceof Upstream && e.status === 401) {
-      return json({ error: 'signed_out' }, 401, [setCookie(cookieNames(secure).session, '', 0, secure), hintCookie(false, secure)]);
-    }
+    if (e instanceof Upstream && e.status === 401) return json({ error: 'discord_relink' }, 403);
     return json({ error: 'discord_unavailable' }, 502);
   }
 
-  if (path === '/api/servers') return json({ user: session.user, ...view });
+  if (path === '/api/servers') {
+    await rememberOwnedServers(env, s.account, view);
+    return json({ user: session.user, ...view });
+  }
 
   // Only a server this user administers (or was given Dashboard Access in) and BEV is in. The bot also checks it is in the server.
   const allowed = (id) => typeof id === 'string' && ID_RE.test(id) && view.servers.some((s) => s.id === id && s.dashboard);
@@ -607,7 +610,9 @@ async function api(request, c, url, secure, s, env) {
     const guildId = url.searchParams.get('guild_id') || '';
     if (!ID_RE.test(guildId)) return json({ error: 'bad_request' }, 400);
     if (!allowed(guildId)) return json({ error: 'forbidden' }, 403);
-    const res = await bot(c, '/api/config?guild_id=' + guildId + viewerQuery(guildId));
+    const lang = /^[a-z]{2}$/.test(s.account.lang || '') ? s.account.lang : (/^[a-z]{2}$/.test(url.searchParams.get('lang') || '') ? url.searchParams.get('lang') : '');
+    const tz = /^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(url.searchParams.get('tz') || '') ? url.searchParams.get('tz') : '';
+    const res = await bot(c, '/api/config?guild_id=' + guildId + viewerQuery(guildId) + '&viewer_lang=' + lang + '&viewer_tz=' + encodeURIComponent(tz));
     return botAnswer(res) || json(res.data);
   }
 
@@ -867,9 +872,17 @@ function applyAdmins(c, site) {
 // action: add (role main|regular), remove, set (role main|regular: change an existing admin's kind)
 async function changeAdmins(request, env, c, s) {
   const body = await readJson(request, 2000);
-  const id = body && String(body.id || '').trim();
+  let id = body && String(body.id || '').trim();
   const action = body && body.action;
   const role = body && body.role === 'main' ? 'main' : 'regular';
+  // Admins are picked by their website username; their linked Discord account is what the site checks.
+  if (body && body.username && !id) {
+    const db = await accountDb(env);
+    const target = db ? await accountBy(db, 'username_lc', cleanUsername(body.username)) : null;
+    if (!target) return json({ error: 'no_such_account' }, 404);
+    if (!target.discord_id) return json({ error: 'account_no_discord' }, 400);
+    id = String(target.discord_id);
+  }
   if (!ID_RE.test(id || '') || !['add', 'remove', 'set'].includes(action)) return json({ error: 'bad_request' }, 400);
   const me = String(s.session.user.id);
   if (!ADMIN_MANAGER_IDS.includes(me)) return json({ error: 'not_manager' }, 403);
@@ -1018,7 +1031,7 @@ ${until ? `<p class="backat rise d2"><span class="dot" aria-hidden="true"></span
 <footer class="wrap foot">
 <div class="logo disp small">BEV</div>
 <p>BEV is not affiliated with or endorsed by Discord.</p>
-${teamLink ? '<nav class="llinks" aria-label="Team"><a href="/auth/login">Team sign-in</a></nav>\n' : ''}</footer>
+${teamLink ? '<nav class="llinks" aria-label="Team"><a href="/login">Team sign-in</a></nav>\n' : ''}</footer>
 ${until ? '<script src="/maintenance.js?v=dc3f1f7bdc" defer></script>\n' : ''}</body>
 </html>
 `;
@@ -1182,12 +1195,13 @@ async function servePage(request, env, ctx, s, { noStore = false, count = true }
 
 async function dashboardPage(request, env, ctx, c, secure, s) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return withSecurity(new Response('Method not allowed', { status: 405 }));
-  if (!s.session) return withSecurity(redirect('/auth/login', [hintCookie(false, secure)]));
+  if (!s.account) return withSecurity(redirect('/login?back=' + encodeURIComponent(new URL(request.url).pathname), [hintCookie(false, secure)]));
+  if (!s.session || !s.session.tok) return withSecurity(redirect('/account?need=discord#connections'));
   let view;
   try {
     view = await loadView(s.session, c);
   } catch (e) {
-    return withSecurity(redirect(e instanceof Upstream && e.status === 401 ? '/auth/login' : '/servers.html?error=discord'));
+    return withSecurity(redirect(e instanceof Upstream && e.status === 401 ? '/account?need=discord#connections' : '/servers.html?error=discord'));
   }
   if (!view.servers.length) return withSecurity(redirect('/servers.html?error=denied'));
   return servePage(request, env, ctx, s, { noStore: true });
@@ -1195,7 +1209,7 @@ async function dashboardPage(request, env, ctx, c, secure, s) {
 
 async function adminPage(request, env, ctx, secure, s) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return withSecurity(new Response('Method not allowed', { status: 405 }));
-  if (!s.session) return withSecurity(redirect('/auth/login', [hintCookie(false, secure)]));
+  if (!s.account) return withSecurity(redirect('/login?back=/admin', [hintCookie(false, secure)]));
   if (!s.admin) return notAdminPage(request.method);
   return servePage(request, env, ctx, s, { noStore: true, count: false });
 }
@@ -1210,7 +1224,7 @@ const ADMIN_ROUTES = {
   '/api/admin/data': 'GET', '/api/admin/data/table': 'GET', '/api/admin/data/download': 'GET', '/api/admin/data/upload': 'POST',
   '/api/admin/backup': 'GET', '/api/admin/backup/set': 'POST',
   '/api/admin/premium': 'GET', '/api/admin/premium/set': 'POST', '/api/admin/premium/gift': 'POST', '/api/admin/premium/paypal-plans': 'POST',
-  '/api/admin/premium/check': 'POST', '/api/admin/perms': 'POST',
+  '/api/admin/premium/check': 'POST', '/api/admin/perms': 'POST', '/api/admin/accounts': 'GET', '/api/admin/accounts/act': 'POST',
   '/api/admin/servers': 'GET', '/api/admin/servers/notify': 'POST', '/api/admin/servers/stats': 'GET',
 };
 
@@ -1234,6 +1248,8 @@ function siteSetupItems(env, c) {
     "In Cloudflare, add a variable called BOT_API_BASE with the bot's web address, starting with https://.");
   if (!c.botApiKey) add('site_bot_key', 'The key shared with the bot', "BOT_API_KEY isn't set, so BEV won't answer the website.",
     "In Cloudflare, add a secret called BOT_API_KEY with exactly the same value as BOT_API_KEY in the bot's settings.");
+  if (!String(env.RESEND_API_KEY || '').trim()) add('site_resend', 'Emails (Resend)', "RESEND_API_KEY isn't set, so the website can't send account emails: confirming email addresses, password resets, sign-in codes and security alerts.",
+    'In Resend, add bevbotdiscord.com as a sending domain and make an API key. In Cloudflare, add it as a secret called RESEND_API_KEY. You can set EMAIL_FROM (like BEV <no-reply@bevbotdiscord.com>) to change who emails come from.');
   if (!database(env)) add('site_database', 'The site database', "No D1 database is connected as SITE_DB, so maintenance mode, the banner, visits and this inbox's ticks can't be saved.",
     'In Cloudflare, create a D1 database and bind it to this site as SITE_DB (Settings → Bindings), then upload the site again.');
   return items;
@@ -1364,7 +1380,17 @@ async function cleanBanner(b) {
 let profileCache = { at: 0, key: '', list: null };
 
 // Names and pictures of the site admins, looked up with the bot token and remembered for 10 minutes.
-async function adminProfiles(c) {
+async function adminProfiles(c, env) {
+  const list = await adminDiscordProfiles(c);
+  let accounts = new Map();
+  try { accounts = env ? await accountsByDiscord(env, list.map((a) => a.id)) : new Map(); } catch { accounts = new Map(); }
+  return list.map((a) => {
+    const acc = accounts.get(a.id);
+    return { ...a, site_username: acc ? acc.username : null, site_name: acc ? acc.display_name : null, site_avatar: acc && acc.avatar_v ? `/img/a/${acc.id}?v=${acc.avatar_v}` : null };
+  });
+}
+
+async function adminDiscordProfiles(c) {
   const key = c.adminIds.join(',') + '|' + (c.botToken ? 1 : 0);
   if (profileCache.list && profileCache.key === key && Date.now() - profileCache.at < 600000) return profileCache.list;
   const list = await Promise.all(c.adminIds.map(async (id) => {
@@ -1388,7 +1414,7 @@ async function adminState(env, c, s, site) {
     maintenance: { ...site.maintenance, active: maintenanceOn(site.maintenance) },
     banner: site.banner,
     defaults: { message: DEFAULT_MESSAGE, durations: DURATIONS, alert: DEFAULT_ALERT, alertMax: ALERT_MAX },
-    admins: (await adminProfiles(c)).map((a) => ({ ...a, main: (c.mainAdminIds || c.adminIds).includes(a.id), manager: ADMIN_MANAGER_IDS.includes(a.id) })),
+    admins: (await adminProfiles(c, env)).map((a) => ({ ...a, main: (c.mainAdminIds || c.adminIds).includes(a.id), manager: ADMIN_MANAGER_IDS.includes(a.id) })),
     adminsFromSetting: c.adminFromSetting,
     canManageAdmins: ADMIN_MANAGER_IDS.includes(String(s.session.user.id)),
     isMainAdmin: (c.mainAdminIds || c.adminIds).includes(String(s.session.user.id)),
@@ -1549,6 +1575,7 @@ async function adminApi(request, env, c, url, secure, s) {
   if (path.startsWith('/api/admin/servers')) return adminServers(request, c, s, path);
   if (path.startsWith('/api/admin/data')) return botData(request, c, s, url, path);
   if (path.startsWith('/api/admin/backup')) return backupTiming(request, c, s, path);
+  if (path.startsWith('/api/admin/accounts')) return adminAccounts(request, env, c, url, s);
 
   const body = await readJson(request, 20000);
   if (!body) return json({ error: 'bad_request' }, 400);
@@ -2427,7 +2454,7 @@ function cleanAdminPremium(d) {
 const ADMIN_SECTIONS = [
   ['inbox', 'Inbox'], ['suggestions', 'Suggestions'], ['support', 'Support chats'], ['feats', 'Dashboard settings'], ['maint', 'Maintenance mode'],
   ['alert', 'Discord alert'], ['bann', 'Announcement banner'], ['visits', 'Visits'], ['health', 'Bot health'], ['bdata', "BEV's data"],
-  ['check', 'Connection check'], ['premium', 'Premium and payments'], ['admins', 'Site admins'],
+  ['check', 'Connection check'], ['premium', 'Premium and payments'], ['admins', 'Site admins'], ['accounts', 'Website accounts'],
 ];
 const ADMIN_SECTION_KEYS = new Set(ADMIN_SECTIONS.map(([k]) => k));
 const PERM_LEVELS = ['off', 'view', 'full'];
@@ -2453,6 +2480,7 @@ function adminSectionOf(path) {
   if (path === '/api/admin/check') return 'check';
   if (path.startsWith('/api/admin/premium')) return 'premium';
   if (path === '/api/admin/admins' || path === '/api/admin/perms') return 'admins';
+  if (path.startsWith('/api/admin/accounts')) return 'accounts';
   return null;
 }
 
@@ -2481,6 +2509,1379 @@ async function changeAdminPerms(request, env, c, s) {
   return json(await adminState(env, c, s, s.site));
 }
 
+/* =====================================================================================================================
+ * 👤 ACCOUNTS
+ * Everyone who uses the dashboard has a BEV website account: a username (unique, first come first served), a display
+ * name (anything, shared names are fine), an email address and a password. They sign in with their username or email
+ * and password, or with a passkey, and can add two-step sign-in (an authenticator app, codes by email, recovery codes).
+ * Their Discord account stays linked to the website account until they unlink it themselves; the dashboard uses it to
+ * see their servers. Every account has a profile at /u/<username>, public unless they make it private.
+ *
+ * Kept in the SITE_DB database (tables made here the first time they're needed). Emails go out through Resend:
+ *   RESEND_API_KEY  secret    a Resend API key that can send from the address below
+ *   EMAIL_FROM      variable  optional: who emails come from, e.g. BEV <no-reply@bevbotdiscord.com>
+ * Secrets stored for an account (the authenticator key, Discord's tokens) are encrypted with SESSION_SECRET.
+ * ===================================================================================================================== */
+
+const ACCOUNT_TTL = 30 * 86400;               // seconds a sign-in lasts
+const SUDO_MS = 10 * 60 * 1000;               // how long a "confirm it's you" lasts for sensitive changes
+const USERNAME_RE = /^[a-z0-9_.]{3,20}$/;
+const USERNAME_EVERY = 7 * 86400 * 1000;      // usernames can change once a week
+const RESERVED_NAMES = new Set(['admin', 'administrator', 'bev', 'bevbot', 'bev_bot', 'support', 'help', 'root', 'system', 'staff', 'mod',
+  'moderator', 'official', 'owner', 'api', 'login', 'signup', 'signin', 'logout', 'account', 'accounts', 'settings', 'dashboard', 'discord',
+  'everyone', 'here', 'null', 'undefined', 'me', 'you', 'user', 'users', 'profile', 'security', 'team', 'bevteam', 'premium', 'billing']);
+const PROFILE_THEMES = ['midnight', 'aurora', 'ember', 'forest', 'ocean', 'rose', 'gold', 'mono'];
+const PROFILE_LINKS_MAX = 6;
+const AVATAR_MAX = 350 * 1024;
+const BANNER_MAX = 900 * 1024;
+const RECOVERY_COUNT = 10;
+const EMAIL_FROM_DEFAULT = 'BEV <no-reply@bevbotdiscord.com>';
+const SITE_URL_DEFAULT = 'https://bevbotdiscord.com';
+
+let accountSchemaReady = false;
+
+async function accountDb(env) {
+  const db = database(env);
+  if (!db) return null;
+  if (!accountSchemaReady) {
+    await db.batch([
+      db.prepare(`CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, username TEXT NOT NULL, username_lc TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL, email TEXT, email_lc TEXT UNIQUE, email_verified INTEGER NOT NULL DEFAULT 0, pw TEXT,
+        created INTEGER NOT NULL, username_at INTEGER NOT NULL DEFAULT 0, lang TEXT, public INTEGER NOT NULL DEFAULT 1,
+        profile TEXT NOT NULL DEFAULT '{}', avatar_v INTEGER NOT NULL DEFAULT 0, banner_v INTEGER NOT NULL DEFAULT 0,
+        totp TEXT, totp_last INTEGER NOT NULL DEFAULT 0, recovery TEXT, email_2fa INTEGER NOT NULL DEFAULT 0,
+        login_alerts INTEGER NOT NULL DEFAULT 1, discord_id TEXT UNIQUE, discord TEXT, discord_tok TEXT, servers TEXT,
+        disabled INTEGER NOT NULL DEFAULT 0, last_login INTEGER, views INTEGER NOT NULL DEFAULT 0)`),
+      db.prepare('CREATE TABLE IF NOT EXISTS account_images (key TEXT PRIMARY KEY, type TEXT NOT NULL, data BLOB NOT NULL, updated INTEGER NOT NULL)'),
+      db.prepare(`CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, jwk TEXT NOT NULL, alg INTEGER NOT NULL,
+        counter INTEGER NOT NULL DEFAULT 0, name TEXT, created INTEGER NOT NULL, last_used INTEGER, transports TEXT)`),
+      db.prepare('CREATE INDEX IF NOT EXISTS passkeys_account ON passkeys (account_id)'),
+      db.prepare(`CREATE TABLE IF NOT EXISTS account_sessions (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, created INTEGER NOT NULL,
+        last_seen INTEGER NOT NULL, expires INTEGER NOT NULL, sudo_until INTEGER NOT NULL DEFAULT 0, device TEXT, place TEXT, method TEXT)`),
+      db.prepare('CREATE INDEX IF NOT EXISTS account_sessions_account ON account_sessions (account_id)'),
+      db.prepare('CREATE TABLE IF NOT EXISTS account_tokens (hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, kind TEXT NOT NULL, expires INTEGER NOT NULL, data TEXT)'),
+      db.prepare('CREATE TABLE IF NOT EXISTS account_events (id INTEGER PRIMARY KEY AUTOINCREMENT, account_id TEXT NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT, place TEXT)'),
+      db.prepare('CREATE INDEX IF NOT EXISTS account_events_account ON account_events (account_id, at)'),
+      db.prepare('CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, n INTEGER NOT NULL, reset INTEGER NOT NULL)'),
+    ]);
+    accountSchemaReady = true;
+  }
+  return db;
+}
+
+/* ---------- small helpers ---------- */
+
+const randomBytes = (n) => crypto.getRandomValues(new Uint8Array(n));
+const randomToken = (n = 32) => toB64u(randomBytes(n));
+const sha256 = async (data) => new Uint8Array(await crypto.subtle.digest('SHA-256', typeof data === 'string' ? te.encode(data) : data));
+const sha256hex = async (data) => hex(await sha256(data));
+const vaultSecret = (c) => c.sessionSecret + '|bev-account-vault';
+const lc = (v) => String(v || '').trim().toLowerCase();
+
+function clientPlace(request) {
+  const cf = request.cf || {};
+  return [cf.city, cf.country].filter((x) => typeof x === 'string' && x).join(', ').slice(0, 60) || null;
+}
+
+function clientDevice(request) {
+  const ua = request.headers.get('user-agent') || '';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /BEVDesktop\//.test(ua) ? 'BEV app'
+    : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'A browser';
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
+    : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${browser} on ${os}` : browser;
+}
+
+function clientIp(request) {
+  return request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'unknown';
+}
+
+// True when this key has been used more than `max` times in the last `seconds` (and counts this use).
+async function limited(db, key, max, seconds) {
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    const row = await db.prepare(`INSERT INTO rate_limits (key, n, reset) VALUES (?1, 1, ?2)
+      ON CONFLICT(key) DO UPDATE SET n = CASE WHEN reset < ?3 THEN 1 ELSE n + 1 END, reset = CASE WHEN reset < ?3 THEN ?2 ELSE reset END
+      RETURNING n`).bind(key, now + seconds, now).first();
+    return !!row && row.n > max;
+  } catch {
+    return false;
+  }
+}
+
+function cleanText(v, max) {
+  // Anything people type: no control characters, no invisible formatting tricks, trimmed and cut to length.
+  return String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F‪-‮⁦-⁩]/g, '').replace(/[ \t]+/g, ' ').trim().slice(0, max);
+}
+
+function cleanUsername(v) {
+  return lc(v).replace(/^@/, '');
+}
+
+function usernameProblem(name) {
+  if (!USERNAME_RE.test(name)) return 'username_format';
+  if (/^[._]|[._]$|\.\./.test(name)) return 'username_format';
+  if (RESERVED_NAMES.has(name.replace(/[._]/g, ''))) return 'username_reserved';
+  return null;
+}
+
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[a-z]{2,24}$/i;
+
+/* ---------- passwords (PBKDF2, 100k rounds: the most Cloudflare Workers allow) ---------- */
+
+async function hashPassword(password, saltBytes = randomBytes(16), rounds = 100000) {
+  const key = await crypto.subtle.importKey('raw', te.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: saltBytes, iterations: rounds }, key, 256));
+  return `pbkdf2$${rounds}$${toB64u(saltBytes)}$${toB64u(bits)}`;
+}
+
+async function checkPassword(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2') {
+    await hashPassword(String(password || ''));   // same work either way, so timing doesn't show whether an account exists
+    return false;
+  }
+  const again = await hashPassword(String(password || ''), fromB64u(parts[2]), Number(parts[1]) || 100000);
+  return safeEqual(again, stored);
+}
+
+function passwordProblem(password, account) {
+  const p = String(password || '');
+  if (p.length < 10) return 'password_short';
+  if (p.length > 200) return 'password_long';
+  const low = p.toLowerCase();
+  if (account && [account.username, account.email && account.email.split('@')[0]].some((x) => x && x.length >= 4 && low.includes(String(x).toLowerCase()))) return 'password_personal';
+  if (/^(.)\1+$/.test(p) || /^(?:0123456789|1234567890|password|qwertyuiop)/i.test(p)) return 'password_weak';
+  return null;
+}
+
+// Have I Been Pwned's k-anonymity check: only the first 5 characters of the password's SHA-1 ever leave here.
+async function passwordBreached(password) {
+  try {
+    const digest = hex(new Uint8Array(await crypto.subtle.digest('SHA-1', te.encode(password)))).toUpperCase();
+    const r = await fetch('https://api.pwnedpasswords.com/range/' + digest.slice(0, 5), { headers: { 'Add-Padding': 'true' }, signal: AbortSignal.timeout(3000) });
+    if (!r.ok) return 0;
+    const line = (await r.text()).split('\n').find((l) => l.startsWith(digest.slice(5)));
+    return line ? Number(line.split(':')[1]) || 0 : 0;
+  } catch {
+    return 0;   // the check is a bonus: if it can't be reached, the password is still allowed
+  }
+}
+
+/* ---------- email (Resend) ---------- */
+
+function siteUrl(env, url) {
+  const set = String(env.SITE_URL || '').trim();
+  if (/^https:\/\/[^/]+$/.test(set)) return set;
+  return url ? url.origin : SITE_URL_DEFAULT;
+}
+
+function emailHtml(title, paragraphs, button) {
+  const p = paragraphs.map((t) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#CBD5E1">${t}</p>`).join('');
+  const b = button ? `<p style="margin:22px 0"><a href="${esc(button.url)}" style="display:inline-block;padding:12px 22px;border-radius:999px;background:#2563EB;color:#fff;font-weight:700;text-decoration:none">${esc(button.text)}</a></p>
+    <p style="margin:0 0 14px;font-size:13px;color:#94A3B8">Or copy this link: <span style="word-break:break-all">${esc(button.url)}</span></p>` : '';
+  return `<!doctype html><html><body style="margin:0;padding:24px;background:#0B0D17;font-family:Arial,Helvetica,sans-serif">
+<div style="max-width:520px;margin:0 auto;padding:28px;border-radius:16px;background:#111827;border:1px solid #1F2937">
+<div style="font-size:22px;font-weight:800;color:#fff;letter-spacing:.5px;margin-bottom:18px">BEV</div>
+<h1 style="margin:0 0 16px;font-size:20px;color:#fff">${esc(title)}</h1>${p}${b}
+<p style="margin:24px 0 0;font-size:12px;color:#64748B">You got this email because of your account on bevbotdiscord.com. If this wasn't you, change your password and turn on two-step sign-in.</p>
+</div></body></html>`;
+}
+
+// Returns true when Resend accepted it. Never throws: an email that can't go out mustn't break what the person is doing.
+async function sendEmail(env, to, subject, title, paragraphs, button) {
+  const key = String(env.RESEND_API_KEY || '').trim();
+  if (!key || !to) return false;
+  const text = [title, '', ...paragraphs.map((t) => t.replace(/<[^>]+>/g, '')), button ? `\n${button.text}: ${button.url}` : ''].join('\n');
+  try {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: String(env.EMAIL_FROM || '').trim() || EMAIL_FROM_DEFAULT, to: [to], subject, html: emailHtml(title, paragraphs, button), text }),
+      signal: AbortSignal.timeout(8000),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+const emailReady = (env) => !!String(env.RESEND_API_KEY || '').trim();
+
+async function makeToken(db, accountId, kind, seconds, data = null) {
+  const token = randomToken(32);
+  await db.prepare('DELETE FROM account_tokens WHERE account_id = ? AND kind = ?').bind(accountId, kind).run();
+  await db.prepare('INSERT INTO account_tokens (hash, account_id, kind, expires, data) VALUES (?, ?, ?, ?, ?)')
+    .bind(await sha256hex(token), accountId, kind, Date.now() + seconds * 1000, data === null ? null : JSON.stringify(data)).run();
+  return token;
+}
+
+async function useToken(db, token, kind) {
+  if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
+  const hash = await sha256hex(token);
+  const row = await db.prepare('SELECT * FROM account_tokens WHERE hash = ? AND kind = ?').bind(hash, kind).first();
+  if (!row) return null;
+  await db.prepare('DELETE FROM account_tokens WHERE hash = ?').bind(hash).run();
+  if (row.expires < Date.now()) return null;
+  return { accountId: row.account_id, data: row.data ? JSON.parse(row.data) : null };
+}
+
+async function sendVerifyEmail(env, db, url, account, email = account.email, change = false) {
+  const token = await makeToken(db, account.id, change ? 'email_change' : 'verify', 24 * 3600, change ? { email } : null);
+  const link = `${siteUrl(env, url)}/verify?token=${token}`;
+  return sendEmail(env, email, change ? 'Confirm your new email address' : 'Confirm your email address',
+    change ? 'Confirm your new email address' : 'Confirm your email address',
+    [`Hi ${esc(account.display_name)},`, change ? `Press the button to use <b>${esc(email)}</b> for your BEV account <b>@${esc(account.username)}</b>.`
+      : `Press the button to confirm this email address for your BEV account <b>@${esc(account.username)}</b>. It lets you reset your password and get security alerts.`,
+    'The link works for 24 hours.'], { text: change ? 'Use this email' : 'Confirm my email', url: link });
+}
+
+async function securityEmail(env, account, title, line, request) {
+  if (!account.email || !account.email_verified) return;
+  const where = request ? [clientDevice(request), clientPlace(request)].filter(Boolean).join(' • ') : '';
+  await sendEmail(env, account.email, title, title, [`Hi ${esc(account.display_name)},`, line, where ? `Where: ${esc(where)}` : '',
+    'If this was you, there\'s nothing to do. If it wasn\'t, sign in and change your password straight away.'].filter(Boolean),
+  { text: 'Open my account', url: SITE_URL_DEFAULT + '/account#security' });
+}
+
+async function logEvent(db, accountId, kind, detail, request) {
+  try {
+    await db.prepare('INSERT INTO account_events (account_id, at, kind, detail, place) VALUES (?, ?, ?, ?, ?)')
+      .bind(accountId, Date.now(), kind, detail ? String(detail).slice(0, 200) : null, request ? [clientDevice(request), clientPlace(request)].filter(Boolean).join(' • ').slice(0, 120) : null).run();
+    // keep the newest 100
+    await db.prepare('DELETE FROM account_events WHERE account_id = ? AND id NOT IN (SELECT id FROM account_events WHERE account_id = ? ORDER BY at DESC LIMIT 100)')
+      .bind(accountId, accountId).run();
+  } catch { /* the history is a convenience */ }
+}
+
+/* ---------- two-step sign-in: authenticator apps (TOTP, RFC 6238) and recovery codes ---------- */
+
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function base32(bytes) {
+  let bits = 0, value = 0, out = '';
+  for (const b of bytes) {
+    value = (value << 8) | b; bits += 8;
+    while (bits >= 5) { out += B32[(value >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function unbase32(text) {
+  const clean = String(text || '').toUpperCase().replace(/[\s=-]/g, '');
+  let bits = 0, value = 0;
+  const out = [];
+  for (const ch of clean) {
+    const i = B32.indexOf(ch);
+    if (i < 0) return null;
+    value = (value << 5) | i; bits += 5;
+    if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  return new Uint8Array(out);
+}
+
+async function hotp(secret, counter) {
+  const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  const msg = new Uint8Array(8);
+  let c = counter;
+  for (let i = 7; i >= 0; i--) { msg[i] = c & 255; c = Math.floor(c / 256); }
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, msg));
+  const off = mac[19] & 15;
+  const code = ((mac[off] & 127) << 24) | (mac[off + 1] << 16) | (mac[off + 2] << 8) | mac[off + 3];
+  return String(code % 1000000).padStart(6, '0');
+}
+
+// The time step a code matches (one step either side allowed for clocks that are a little off), or -1.
+async function totpStep(secret, code, now = Date.now()) {
+  const want = String(code || '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(want)) return -1;
+  const step = Math.floor(now / 30000);
+  for (const s of [step, step - 1, step + 1]) if (safeEqual(await hotp(secret, s), want)) return s;
+  return -1;
+}
+
+async function totpSecretOf(c, account) {
+  if (!account.totp) return null;
+  const v = await unseal(account.totp, vaultSecret(c));
+  return v && v.s ? unbase32(v.s) : null;
+}
+
+function makeRecoveryCodes() {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+  return Array.from({ length: RECOVERY_COUNT }, () => {
+    const b = randomBytes(10);
+    const s = Array.from(b, (x) => abc[x % abc.length]).join('');
+    return s.slice(0, 5) + '-' + s.slice(5);
+  });
+}
+
+async function useRecoveryCode(db, account, code) {
+  const clean = String(code || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (clean.length !== 10) return false;
+  const want = await sha256hex(clean.slice(0, 5) + '-' + clean.slice(5));
+  const list = JSON.parse(account.recovery || '[]');
+  const i = list.indexOf(want);
+  if (i < 0) return false;
+  list.splice(i, 1);
+  await db.prepare('UPDATE accounts SET recovery = ? WHERE id = ?').bind(JSON.stringify(list), account.id).run();
+  account.recovery = JSON.stringify(list);
+  return true;
+}
+
+/* ---------- passkeys (WebAuthn): a small CBOR reader, COSE keys, and signature checks with WebCrypto ---------- */
+
+function cbor(bytes, start = 0) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let pos = start;
+  const len = (ai) => {
+    if (ai < 24) return ai;
+    if (ai === 24) return view.getUint8(pos++);
+    if (ai === 25) { const v = view.getUint16(pos); pos += 2; return v; }
+    if (ai === 26) { const v = view.getUint32(pos); pos += 4; return v; }
+    if (ai === 27) { const v = view.getUint32(pos) * 2 ** 32 + view.getUint32(pos + 4); pos += 8; return v; }
+    throw new Error('cbor');
+  };
+  const item = () => {
+    const b = view.getUint8(pos++);
+    const major = b >> 5, ai = b & 31;
+    if (major === 0) return len(ai);
+    if (major === 1) return -1 - len(ai);
+    if (major === 2) { const n = len(ai); const v = bytes.slice(pos, pos + n); pos += n; return v; }
+    if (major === 3) { const n = len(ai); const v = td.decode(bytes.slice(pos, pos + n)); pos += n; return v; }
+    if (major === 4) { const n = len(ai); const a = []; for (let i = 0; i < n; i++) a.push(item()); return a; }
+    if (major === 5) { const n = len(ai); const m = new Map(); for (let i = 0; i < n; i++) { const k = item(); m.set(k, item()); } return m; }
+    if (major === 7) { if (ai === 20) return false; if (ai === 21) return true; if (ai === 22 || ai === 23) return null; }
+    throw new Error('cbor');
+  };
+  const value = item();
+  return { value, end: pos };
+}
+
+function parseAuthData(a) {
+  if (a.length < 37) throw new Error('authdata');
+  const out = { rpIdHash: a.slice(0, 32), flags: a[32], counter: new DataView(a.buffer, a.byteOffset + 33, 4).getUint32(0) };
+  if (out.flags & 0x40) {
+    const n = (a[53] << 8) | a[54];
+    out.credId = a.slice(55, 55 + n);
+    const key = cbor(a, 55 + n);
+    out.cose = key.value;
+  }
+  return out;
+}
+
+function coseToJwk(cose) {
+  const kty = cose.get(1), alg = cose.get(3);
+  if (kty === 2 && cose.get(-1) === 1) return { alg: -7, jwk: { kty: 'EC', crv: 'P-256', x: toB64u(cose.get(-2)), y: toB64u(cose.get(-3)), ext: true } };
+  if (kty === 3) return { alg: -257, jwk: { kty: 'RSA', n: toB64u(cose.get(-1)), e: toB64u(cose.get(-2)), alg: 'RS256', ext: true } };
+  if (kty === 1 && cose.get(-1) === 6) return { alg: -8, jwk: { kty: 'OKP', crv: 'Ed25519', x: toB64u(cose.get(-2)), ext: true } };
+  throw new Error('unsupported key ' + kty + ' ' + alg);
+}
+
+function derToRaw(der) {
+  // ECDSA signatures from authenticators are DER (SEQUENCE of two INTEGERs); WebCrypto wants r||s, 32 bytes each.
+  let p = 2;
+  if (der[1] & 0x80) p = 2 + (der[1] & 0x7f);
+  const read = () => {
+    if (der[p] !== 0x02) throw new Error('der');
+    const n = der[p + 1];
+    let v = der.slice(p + 2, p + 2 + n);
+    p += 2 + n;
+    while (v.length > 32 && v[0] === 0) v = v.slice(1);
+    const out = new Uint8Array(32);
+    out.set(v, 32 - v.length);
+    return out;
+  };
+  const r = read(), s = read();
+  const raw = new Uint8Array(64);
+  raw.set(r); raw.set(s, 32);
+  return raw;
+}
+
+async function verifySignature(alg, jwk, signature, data) {
+  if (alg === -7) {
+    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, derToRaw(signature), data);
+  }
+  if (alg === -257) {
+    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    return crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, data);
+  }
+  if (alg === -8) {
+    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'Ed25519' }, false, ['verify']);
+    return crypto.subtle.verify({ name: 'Ed25519' }, key, signature, data);
+  }
+  return false;
+}
+
+function rpId(url) { return url.hostname; }
+
+// What the browser sent back (all base64url) after navigator.credentials.create / get.
+function clientData(b64, type, challenge, url) {
+  const raw = fromB64u(String(b64 || ''));
+  const data = JSON.parse(td.decode(raw));
+  if (data.type !== type) throw new Error('type');
+  if (!safeEqual(String(data.challenge || ''), challenge)) throw new Error('challenge');
+  if (data.origin !== url.origin) throw new Error('origin');
+  return raw;
+}
+
+async function newChallenge(c, kind, accountId = null, extra = {}) {
+  const challenge = randomToken(32);
+  const state = await seal({ k: kind, ch: challenge, a: accountId, exp: Date.now() + 5 * 60 * 1000, ...extra }, vaultSecret(c));
+  return { challenge, state };
+}
+
+async function readChallenge(c, state, kind) {
+  const v = await unseal(String(state || ''), vaultSecret(c));
+  if (!v || v.k !== kind || typeof v.exp !== 'number' || v.exp < Date.now()) return null;
+  return v;
+}
+
+async function verifyRegistration(c, url, state, cred) {
+  const st = await readChallenge(c, state, 'reg');
+  if (!st) throw new Error('expired');
+  clientData(cred && cred.clientDataJSON, 'webauthn.create', st.ch, url);
+  const att = cbor(fromB64u(String(cred.attestationObject || ''))).value;
+  const auth = parseAuthData(att.get('authData'));
+  if (!safeEqual(hex(auth.rpIdHash), await sha256hex(rpId(url)))) throw new Error('rp');
+  if (!(auth.flags & 0x01)) throw new Error('presence');
+  if (!auth.credId || !auth.cose) throw new Error('no key');
+  const { alg, jwk } = coseToJwk(auth.cose);
+  return { accountId: st.a, id: toB64u(auth.credId), alg, jwk, counter: auth.counter };
+}
+
+async function verifyAssertion(db, c, url, state, cred) {
+  const st = await readChallenge(c, state, 'auth');
+  if (!st) throw new Error('expired');
+  const raw = clientData(cred && cred.clientDataJSON, 'webauthn.get', st.ch, url);
+  const id = String(cred.id || '');
+  const key = await db.prepare('SELECT * FROM passkeys WHERE id = ?').bind(id).first();
+  if (!key) throw new Error('unknown passkey');
+  if (st.a && st.a !== key.account_id) throw new Error('wrong account');
+  const authData = fromB64u(String(cred.authenticatorData || ''));
+  const auth = parseAuthData(authData);
+  if (!safeEqual(hex(auth.rpIdHash), await sha256hex(rpId(url)))) throw new Error('rp');
+  if (!(auth.flags & 0x01)) throw new Error('presence');
+  const signed = new Uint8Array(authData.length + 32);
+  signed.set(authData);
+  signed.set(await sha256(raw), authData.length);
+  if (!(await verifySignature(key.alg, JSON.parse(key.jwk), fromB64u(String(cred.signature || '')), signed))) throw new Error('signature');
+  if (auth.counter && key.counter && auth.counter <= key.counter) throw new Error('counter');   // a cloned authenticator
+  await db.prepare('UPDATE passkeys SET counter = ?, last_used = ? WHERE id = ?').bind(auth.counter, Date.now(), id).run();
+  return { accountId: key.account_id, verified: !!(auth.flags & 0x04), passkey: key };
+}
+
+/* ---------- sessions ---------- */
+
+async function createAccountSession(db, c, request, account, method, secure) {
+  const id = randomToken(24);
+  const now = Date.now();
+  await db.prepare('INSERT INTO account_sessions (id, account_id, created, last_seen, expires, sudo_until, device, place, method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, account.id, now, now, now + ACCOUNT_TTL * 1000, now + SUDO_MS, clientDevice(request), clientPlace(request), method).run();
+  await db.prepare('UPDATE accounts SET last_login = ? WHERE id = ?').bind(now, account.id).run();
+  // keep at most 20 sign-ins per account
+  await db.prepare('DELETE FROM account_sessions WHERE account_id = ? AND id NOT IN (SELECT id FROM account_sessions WHERE account_id = ? ORDER BY last_seen DESC LIMIT 20)')
+    .bind(account.id, account.id).run();
+  const cookie = await seal({ sid: id, exp: now + ACCOUNT_TTL * 1000 }, c.sessionSecret);
+  return [setCookie(cookieNames(secure).session, cookie, ACCOUNT_TTL, secure), hintCookie(true, secure, ACCOUNT_TTL)];
+}
+
+const clearSessionCookies = (secure) => [setCookie(cookieNames(secure).session, '', 0, secure), hintCookie(false, secure)];
+
+// The signed-in account (and its session row), or null.
+async function readAccount(request, env, c, secure) {
+  if (!c.sessionSecret) return null;
+  const raw = readCookies(request)[cookieNames(secure).session];
+  if (!raw) return null;
+  const v = await unseal(raw, c.sessionSecret);
+  if (!v || typeof v.sid !== 'string' || typeof v.exp !== 'number' || v.exp < Date.now()) return null;
+  const db = await accountDb(env);
+  if (!db) return null;
+  const row = await db.prepare('SELECT s.id AS sid, s.sudo_until, s.last_seen AS seen, s.expires AS sexp, a.* FROM account_sessions s JOIN accounts a ON a.id = s.account_id WHERE s.id = ?')
+    .bind(v.sid).first();
+  if (!row || row.sexp < Date.now() || row.disabled) return null;
+  if (Date.now() - row.seen > 5 * 60 * 1000) {
+    try { await db.prepare('UPDATE account_sessions SET last_seen = ? WHERE id = ?').bind(Date.now(), row.sid).run(); } catch { /* fine */ }
+  }
+  return row;
+}
+
+/* ---------- Discord linked to an account: tokens kept (encrypted) so the dashboard can list the person's servers ---------- */
+
+async function saveDiscordLink(db, c, accountId, user, token) {
+  const tok = await seal({ a: token.access_token, r: token.refresh_token || null, e: Date.now() + (Number(token.expires_in) || 604800) * 1000 }, vaultSecret(c));
+  const discordUser = { id: String(user.id), name: String(user.global_name || user.username || 'Discord user').slice(0, 64), username: String(user.username || '').slice(0, 64) || null, avatar: user.avatar || null };
+  await db.prepare('UPDATE accounts SET discord_id = ?, discord = ?, discord_tok = ? WHERE id = ?').bind(discordUser.id, JSON.stringify(discordUser), tok, accountId).run();
+  return discordUser;
+}
+
+// A working Discord access token for this account, refreshed when it has run out. '' if Discord needs linking again.
+async function discordToken(db, c, account) {
+  if (!account.discord_tok) return '';
+  const t = await unseal(account.discord_tok, vaultSecret(c));
+  if (!t || !t.a) return '';
+  if (t.e > Date.now() + 5 * 60 * 1000) return t.a;
+  if (!t.r || !c.clientSecret) return '';
+  try {
+    const r = await fetch(DISCORD + '/oauth2/token', {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: c.clientId, client_secret: c.clientSecret, grant_type: 'refresh_token', refresh_token: t.r }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!r.ok) {
+      if (r.status === 400 || r.status === 401) await db.prepare('UPDATE accounts SET discord_tok = NULL WHERE id = ?').bind(account.id).run();
+      return '';
+    }
+    const token = await r.json();
+    const sealed = await seal({ a: token.access_token, r: token.refresh_token || t.r, e: Date.now() + (Number(token.expires_in) || 604800) * 1000 }, vaultSecret(c));
+    await db.prepare('UPDATE accounts SET discord_tok = ? WHERE id = ?').bind(sealed, account.id).run();
+    account.discord_tok = sealed;
+    return token.access_token;
+  } catch {
+    return '';
+  }
+}
+
+// What the rest of this file calls "the session": the linked Discord user and a token, for accounts that have one.
+async function legacySession(env, c, account) {
+  if (!account || !account.discord_id || !account.discord) return null;
+  const db = await accountDb(env);
+  const tok = await discordToken(db, c, account);
+  let user = null;
+  try { user = JSON.parse(account.discord); } catch { user = null; }
+  if (!user || !ID_RE.test(String(user.id))) return null;
+  return { user, tok, acct: account.id, exp: Date.now() + 3600 * 1000, discordBroken: !tok };
+}
+
+/* ---------- what the pages get ---------- */
+
+const imageUrl = (kind, account) => {
+  const v = kind === 'a' ? account.avatar_v : account.banner_v;
+  return v ? `/img/${kind}/${account.id}?v=${v}` : null;
+};
+
+function discordAvatarUrl(user, size = 128) {
+  if (!user || !ID_RE.test(String(user.id)) || typeof user.avatar !== 'string' || !/^(a_)?[0-9a-f]{32}$/.test(user.avatar)) return null;
+  return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=${size}`;
+}
+
+function profileOf(account) {
+  let p = {};
+  try { p = JSON.parse(account.profile || '{}') || {}; } catch { p = {}; }
+  const show = p.show && typeof p.show === 'object' ? p.show : {};
+  return {
+    bio: str(p.bio, 600), pronouns: str(p.pronouns, 30), location: str(p.location, 40),
+    status: { emoji: str(p.status && p.status.emoji, 16), text: str(p.status && p.status.text, 80) },
+    accent: /^#[0-9a-f]{6}$/i.test(p.accent || '') ? p.accent : '#2563eb',
+    theme: PROFILE_THEMES.includes(p.theme) ? p.theme : 'midnight',
+    links: (Array.isArray(p.links) ? p.links : []).slice(0, PROFILE_LINKS_MAX).map((l) => ({ label: str(l && l.label, 30), url: str(l && l.url, 200) }))
+      .filter((l) => /^https:\/\/[^\s]+$/i.test(l.url)),
+    tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map((t) => str(t, 24)).filter(Boolean),
+    featured: ID_RE.test(String(p.featured || '')) ? String(p.featured) : null,
+    tz: str(p.tz, 64),
+    hidden_servers: (Array.isArray(p.hidden_servers) ? p.hidden_servers : []).map(String).filter((id) => ID_RE.test(id)).slice(0, 200),
+    show: {
+      joined: show.joined !== false, servers: show.servers !== false, discord: show.discord !== false, badges: show.badges !== false,
+      localtime: show.localtime === true, views: show.views !== false,
+    },
+  };
+}
+
+function badgesOf(account, c, servers) {
+  const out = [];
+  const did = String(account.discord_id || '');
+  if (did && (c.mainAdminIds || []).includes(did)) out.push({ key: 'team', label: 'BEV team' });
+  else if (did && (c.adminIds || []).includes(did)) out.push({ key: 'staff', label: 'Site admin' });
+  if (servers && servers.length) out.push({ key: 'owner', label: servers.length === 1 ? 'Server owner' : `Owns ${servers.length} servers` });
+  if (account.totp || account.email_2fa) out.push({ key: 'secure', label: 'Two-step sign-in' });
+  if (account.email_verified) out.push({ key: 'verified', label: 'Verified email' });
+  if (account.created < Date.UTC(2027, 2, 1)) out.push({ key: 'early', label: 'Early member' });
+  if (account.discord_id) out.push({ key: 'discord', label: 'Discord linked' });
+  return out;
+}
+
+// Every server BEV is in, with member counts (from the bot), for profiles. Cached for 5 minutes.
+let botServerCache = { at: 0, map: null };
+async function botServers(c) {
+  if (botServerCache.map && Date.now() - botServerCache.at < 300000) return botServerCache.map;
+  const res = await bot(c, '/api/admin-servers?user=0', { timeout: 15000 });
+  if (res.status !== 200 || !res.data || !Array.isArray(res.data.servers)) return botServerCache.map || new Map();
+  const map = new Map(res.data.servers.map((s) => [String(s.id), { id: String(s.id), name: str(s.name, 100), members: Number(s.members) || 0,
+    icon: /^https:\/\/cdn\.discordapp\.com\//.test(str(s.icon, 300)) ? str(s.icon, 300) : null }]));
+  botServerCache = { at: Date.now(), map };
+  return map;
+}
+
+// The servers this account's Discord owns and BEV is in, most members first. `all` includes ones they hid.
+async function ownedServers(c, account, all = false) {
+  let owned = [];
+  try { owned = JSON.parse(account.servers || '[]') || []; } catch { owned = []; }
+  if (!owned.length) return [];
+  const p = profileOf(account);
+  const live = await botServers(c);
+  let invites = new Map();
+  try {
+    const dir = await directoryList(c);
+    invites = new Map(dir.map((s) => [s.id, s.invite]));
+  } catch { invites = new Map(); }
+  return owned.map((o) => {
+    const b = live.get(String(o.id));
+    if (!b) return null;
+    return { id: b.id, name: b.name || str(o.name, 100), icon: b.icon, members: b.members, invite: invites.get(b.id) || null, hidden: p.hidden_servers.includes(b.id) };
+  }).filter(Boolean).filter((s) => all || !s.hidden).sort((a, b) => b.members - a.members);
+}
+
+async function accountSelf(env, c, account, request) {
+  const db = await accountDb(env);
+  const [keys, sessions, events] = await Promise.all([
+    db.prepare('SELECT id, name, created, last_used FROM passkeys WHERE account_id = ? ORDER BY created').bind(account.id).all(),
+    db.prepare('SELECT id, created, last_seen, device, place, method FROM account_sessions WHERE account_id = ? AND expires > ? ORDER BY last_seen DESC').bind(account.id, Date.now()).all(),
+    db.prepare('SELECT at, kind, detail, place FROM account_events WHERE account_id = ? ORDER BY at DESC LIMIT 30').bind(account.id).all(),
+  ]);
+  let discordUser = null;
+  try { discordUser = account.discord ? JSON.parse(account.discord) : null; } catch { discordUser = null; }
+  const servers = await ownedServers(c, account, true);
+  return {
+    account: {
+      id: account.id, username: account.username, display_name: account.display_name, email: account.email, email_verified: !!account.email_verified,
+      created: account.created, lang: account.lang || null, public: !!account.public, profile: profileOf(account),
+      avatar: imageUrl('a', account), banner: imageUrl('b', account), views: account.views || 0,
+      username_next: (account.username_at || 0) + USERNAME_EVERY, has_password: !!account.pw, login_alerts: !!account.login_alerts,
+      two_factor: { totp: !!account.totp, email: !!account.email_2fa, recovery_left: account.totp ? JSON.parse(account.recovery || '[]').length : 0 },
+      passkeys: (keys.results || []).map((k) => ({ id: k.id, name: k.name || 'Passkey', created: k.created, last_used: k.last_used || null })),
+      discord: discordUser ? { ...discordUser, avatar_url: discordAvatarUrl(discordUser), working: !!account.discord_tok } : null,
+    },
+    sessions: (sessions.results || []).map((x) => ({ id: x.id, created: x.created, last_seen: x.last_seen, device: x.device, place: x.place, method: x.method, current: x.id === account.sid })),
+    events: (events.results || []).map((e) => ({ at: e.at, kind: e.kind, detail: e.detail, place: e.place })),
+    servers,
+    badges: badgesOf(account, c, servers.filter((s) => !s.hidden)),
+    sudo: (account.sudo_until || 0) > Date.now(),
+    email_ready: emailReady(env),
+  };
+}
+
+async function profilePublic(env, c, account, viewer) {
+  const self = !!viewer && viewer.id === account.id;
+  const base = { username: account.username, display_name: account.display_name, avatar: imageUrl('a', account), self };
+  if (!account.public && !self) return { ...base, private: true };
+  const p = profileOf(account);
+  const servers = p.show.servers ? await ownedServers(c, account) : [];
+  let discordUser = null;
+  try { discordUser = account.discord ? JSON.parse(account.discord) : null; } catch { discordUser = null; }
+  return {
+    ...base, private: false, public: !!account.public, banner: imageUrl('b', account), created: p.show.joined ? account.created : null,
+    bio: p.bio, pronouns: p.pronouns, location: p.location, status: p.status, accent: p.accent, theme: p.theme, links: p.links, tags: p.tags,
+    tz: p.show.localtime ? p.tz : null, views: p.show.views ? account.views || 0 : null,
+    badges: p.show.badges ? badgesOf(account, c, servers) : [],
+    servers, featured: servers.find((s) => s.id === p.featured) || null,
+    discord: p.show.discord && discordUser ? { username: discordUser.username, name: discordUser.name, avatar: discordAvatarUrl(discordUser, 64) } : null,
+  };
+}
+
+/* ---------- images: profile pictures and banners ---------- */
+
+function imageType(bytes) {
+  if (bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length > 12 && td.decode(bytes.slice(0, 4)) === 'RIFF' && td.decode(bytes.slice(8, 12)) === 'WEBP') return 'image/webp';
+  if (bytes.length > 6 && td.decode(bytes.slice(0, 3)) === 'GIF') return 'image/gif';
+  return null;
+}
+
+async function saveImage(db, account, kind, bytes) {
+  const type = imageType(bytes);
+  if (!type) return 'image_type';
+  if (bytes.length > (kind === 'a' ? AVATAR_MAX : BANNER_MAX)) return 'image_big';
+  await db.prepare('INSERT OR REPLACE INTO account_images (key, type, data, updated) VALUES (?, ?, ?, ?)').bind(`${kind}:${account.id}`, type, bytes, Date.now()).run();
+  const col = kind === 'a' ? 'avatar_v' : 'banner_v';
+  await db.prepare(`UPDATE accounts SET ${col} = ${col} + 1 WHERE id = ?`).bind(account.id).run();
+  return null;
+}
+
+async function imageRoute(env, url) {
+  const m = /^\/img\/([ab])\/([A-Za-z0-9_-]{8,64})$/.exec(url.pathname);
+  if (!m) return null;
+  const db = await accountDb(env);
+  if (!db) return new Response('Not found', { status: 404 });
+  const row = await db.prepare('SELECT type, data FROM account_images WHERE key = ?').bind(`${m[1]}:${m[2]}`).first();
+  if (!row) return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+  return new Response(new Uint8Array(row.data), {
+    headers: { 'content-type': row.type, 'cache-control': url.searchParams.get('v') ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+      'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" },
+  });
+}
+
+/* ---------- finding accounts ---------- */
+
+const accountBy = (db, col, value) => db.prepare(`SELECT * FROM accounts WHERE ${col} = ?`).bind(value).first();
+
+async function findForLogin(db, login) {
+  const v = lc(login).replace(/^@/, '');
+  if (!v) return null;
+  return v.includes('@') ? accountBy(db, 'email_lc', v) : accountBy(db, 'username_lc', v);
+}
+
+function twoStepMethods(account, hasPasskeys) {
+  const m = [];
+  if (account.totp) m.push('totp', 'recovery');
+  if (account.email_2fa && account.email && account.email_verified) m.push('email');
+  if ((account.totp || account.email_2fa) && hasPasskeys) m.push('passkey');
+  return m;
+}
+
+async function passkeyCount(db, accountId) {
+  const row = await db.prepare('SELECT COUNT(*) AS n FROM passkeys WHERE account_id = ?').bind(accountId).first();
+  return row ? row.n : 0;
+}
+
+// After the first step: signed straight in, or a ticket for the second step.
+async function afterFirstStep(env, c, db, request, account, method, secure, back) {
+  if (account.disabled) return json({ error: 'account_disabled' }, 403);
+  const methods = twoStepMethods(account, method === 'passkey' ? 0 : await passkeyCount(db, account.id));
+  if (methods.length && method !== 'passkey') {
+    const ticket = await seal({ k: '2fa', a: account.id, m: method, exp: Date.now() + 10 * 60 * 1000, back }, vaultSecret(c));
+    return json({ ok: true, two_step: true, ticket, methods, email_hint: methods.includes('email') ? maskEmail(account.email) : null });
+  }
+  return finishSignIn(env, c, db, request, account, method, secure, back);
+}
+
+function maskEmail(email) {
+  const [u, d] = String(email || '').split('@');
+  if (!d) return '';
+  return (u.length <= 2 ? u[0] + '*' : u[0] + '*'.repeat(Math.min(6, u.length - 2)) + u.slice(-1)) + '@' + d;
+}
+
+async function finishSignIn(env, c, db, request, account, method, secure, back, ctx) {
+  const cookies = await createAccountSession(db, c, request, account, method, secure);
+  await logEvent(db, account.id, 'sign_in', method, request);
+  const linked = await linkPending(env, c, db, request, account, secure);
+  cookies.push(...linked.cookies);
+  if (account.login_alerts && account.email_verified && account.last_login) {
+    const job = securityEmail(env, account, 'New sign-in to your BEV account', `Someone signed in to <b>@${esc(account.username)}</b> (${esc(methodName(method))}).`, request);
+    if (ctx && ctx.waitUntil) ctx.waitUntil(job); else await job;
+  }
+  const safeBack = typeof back === 'string' && /^\/[\w\-./?=&%#]*$/.test(back) && !back.startsWith('//') ? back : '/servers.html';
+  return json({ ok: true, back: safeBack, linked: linked.linked || null }, 200, cookies);
+}
+
+const methodName = (m) => ({ password: 'password', passkey: 'passkey', discord: 'Discord', totp: 'password and authenticator app', recovery: 'password and a recovery code',
+  email: 'password and an email code', reset: 'a password reset' })[m] || m;
+
+// Someone came from "Sign in with Discord" without an account: once they sign in or sign up, their Discord is linked.
+async function linkPending(env, c, db, request, account, secure) {
+  const out = { cookies: [], linked: null };
+  const raw = readCookies(request)[pendingCookie(secure)];
+  if (!raw) return out;
+  out.cookies.push(setCookie(pendingCookie(secure), '', 0, secure));
+  const p = await unseal(raw, vaultSecret(c));
+  if (!p || p.exp < Date.now() || !p.u || account.discord_id) return out;
+  const taken = await accountBy(db, 'discord_id', String(p.u.id));
+  if (taken) return out;
+  const user = await saveDiscordLink(db, c, account.id, p.u, p.t);
+  await logEvent(db, account.id, 'discord_linked', user.username || user.name, request);
+  out.linked = user;
+  return out;
+}
+
+const pendingCookie = (secure) => (secure ? '__Host-' : '') + 'bev_pending';
+
+/* ---------- the account API ---------- */
+
+const ACCOUNT_PUBLIC = new Set(['/api/account/signup', '/api/account/login', '/api/account/login/2fa', '/api/account/login/2fa/email',
+  '/api/account/passkey/options', '/api/account/passkey/login', '/api/account/forgot', '/api/account/reset', '/api/account/verify',
+  '/api/account/username-free', '/api/account/pending', '/api/profile']);
+const ACCOUNT_SUDO = new Set(['/api/account/email', '/api/account/password', '/api/account/2fa/totp/setup', '/api/account/2fa/totp/disable',
+  '/api/account/2fa/recovery', '/api/account/2fa/email', '/api/account/passkeys/options', '/api/account/passkeys/remove', '/api/account/discord/unlink',
+  '/api/account/delete']);
+
+async function accountApi(request, env, c, url, secure, s, ctx) {
+  const path = url.pathname;
+  const db = await accountDb(env);
+  if (!db) return json({ error: 'no_database' }, 503);
+  if (!c.sessionSecret) return json({ error: 'not_configured' }, 503);
+  const post = request.method === 'POST';
+  if (post && request.headers.get('origin') !== url.origin) return json({ error: 'bad_origin' }, 403);
+  if (!post && request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
+  const me = s.account;
+  if (!ACCOUNT_PUBLIC.has(path) && !me) return json({ error: 'signed_out' }, 401);
+  if (ACCOUNT_SUDO.has(path) && !((me.sudo_until || 0) > Date.now())) return json({ error: 'confirm_needed' }, 403);
+  const body = post ? (await readJson(request, path === '/api/account/avatar' || path === '/api/account/banner' ? 1400 * 1024 : 16 * 1024)) || {} : {};
+  const ip = clientIp(request);
+
+  /* ----- public ----- */
+  if (path === '/api/profile' && !post) {
+    const name = cleanUsername(url.searchParams.get('u'));
+    const account = name ? await accountBy(db, 'username_lc', name) : null;
+    if (!account || account.disabled) return json({ error: 'not_found' }, 404);
+    if ((!me || me.id !== account.id) && account.public && !(await limited(db, `view:${account.id}:${ip}`, 1, 6 * 3600))) {
+      await db.prepare('UPDATE accounts SET views = views + 1 WHERE id = ?').bind(account.id).run();
+      account.views = (account.views || 0) + 1;
+    }
+    return json(await profilePublic(env, c, account, me));
+  }
+  if (path === '/api/account/username-free' && !post) {
+    const name = cleanUsername(url.searchParams.get('u'));
+    const problem = usernameProblem(name);
+    if (problem) return json({ free: false, problem });
+    const taken = await accountBy(db, 'username_lc', name);
+    return json({ free: !taken || !!(me && taken.id === me.id) });
+  }
+  if (path === '/api/account/pending' && !post) {
+    const raw = readCookies(request)[pendingCookie(secure)];
+    const p = raw ? await unseal(raw, vaultSecret(c)) : null;
+    if (!p || p.exp < Date.now() || !p.u) return json({ pending: null });
+    return json({ pending: { name: p.u.global_name || p.u.username, username: p.u.username, avatar: discordAvatarUrl(p.u) } });
+  }
+  if (path === '/api/account/signup' && post) {
+    if (await limited(db, `signup:${ip}`, 5, 3600)) return json({ error: 'slow_down' }, 429);
+    const username = cleanUsername(body.username);
+    const display = cleanText(body.display_name, 32) || username;
+    const email = cleanText(body.email, 254).toLowerCase();
+    const password = String(body.password || '');
+    const problem = usernameProblem(username) || (!EMAIL_RE.test(email) ? 'email_format' : null) || passwordProblem(password, { username, email });
+    if (problem) return json({ error: problem }, 400);
+    if (await accountBy(db, 'username_lc', username)) return json({ error: 'username_taken' }, 409);
+    if (await accountBy(db, 'email_lc', email)) return json({ error: 'email_taken' }, 409);
+    const breached = await passwordBreached(password);
+    if (breached) return json({ error: 'password_breached', count: breached }, 400);
+    const id = 'u' + hex(randomBytes(10));
+    const lang = /^[a-z]{2}$/.test(String(body.lang || '')) ? String(body.lang) : null;
+    try {
+      await db.prepare(`INSERT INTO accounts (id, username, username_lc, display_name, email, email_lc, pw, created, lang, public, profile)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, '{}')`).bind(id, username, username, display, email, email, await hashPassword(password), Date.now(), lang).run();
+    } catch {
+      return json({ error: 'username_taken' }, 409);   // two people picked it in the same moment: first one wins
+    }
+    const account = await accountBy(db, 'id', id);
+    await logEvent(db, id, 'created', null, request);
+    const sent = await sendVerifyEmail(env, db, url, account);
+    const cookies = await createAccountSession(db, c, request, account, 'password', secure);
+    const linked = await linkPending(env, c, db, request, account, secure);
+    return json({ ok: true, email_sent: sent, linked: linked.linked, back: '/account?welcome=1' }, 200, [...cookies, ...linked.cookies]);
+  }
+  if (path === '/api/account/login' && post) {
+    const login = String(body.login || '').slice(0, 254);
+    if (await limited(db, `login:${ip}`, 30, 900) || await limited(db, `login:${lc(login)}`, 10, 900)) return json({ error: 'slow_down' }, 429);
+    const account = await findForLogin(db, login);
+    const ok = await checkPassword(String(body.password || ''), account ? account.pw : null);
+    if (!account || !ok) {
+      if (account) await logEvent(db, account.id, 'sign_in_failed', 'wrong password', request);
+      return json({ error: 'wrong_login' }, 401);
+    }
+    return afterFirstStep(env, c, db, request, account, 'password', secure, body.back);
+  }
+  if (path === '/api/account/login/2fa/email' && post) {
+    const t = await unseal(String(body.ticket || ''), vaultSecret(c));
+    if (!t || t.k !== '2fa' || t.exp < Date.now()) return json({ error: 'expired' }, 400);
+    const account = await accountBy(db, 'id', t.a);
+    if (!account || !account.email_2fa || !account.email_verified) return json({ error: 'bad_request' }, 400);
+    if (await limited(db, `emailcode:${account.id}`, 5, 900)) return json({ error: 'slow_down' }, 429);
+    const code = String(100000 + (new DataView(randomBytes(4).buffer).getUint32(0) % 900000));
+    await db.prepare('DELETE FROM account_tokens WHERE account_id = ? AND kind = ?').bind(account.id, 'login_code').run();
+    await db.prepare('INSERT INTO account_tokens (hash, account_id, kind, expires) VALUES (?, ?, ?, ?)')
+      .bind(await sha256hex(`code:${account.id}:${code}`), account.id, 'login_code', Date.now() + 10 * 60 * 1000).run();
+    const sent = await sendEmail(env, account.email, `Your BEV sign-in code: ${code}`, 'Your sign-in code', [`Hi ${esc(account.display_name)},`,
+      `Your code to finish signing in to <b>@${esc(account.username)}</b> is:`, `<span style="font-size:28px;font-weight:800;letter-spacing:6px;color:#fff">${code}</span>`,
+      'It works for 10 minutes. Never share it with anyone, including anyone saying they\'re from BEV.']);
+    return sent ? json({ ok: true }) : json({ error: 'email_failed' }, 503);
+  }
+  if (path === '/api/account/login/2fa' && post) {
+    const t = await unseal(String(body.ticket || ''), vaultSecret(c));
+    if (!t || t.k !== '2fa' || t.exp < Date.now()) return json({ error: 'expired' }, 400);
+    const account = await accountBy(db, 'id', t.a);
+    if (!account) return json({ error: 'expired' }, 400);
+    if (await limited(db, `2fa:${account.id}`, 8, 900)) return json({ error: 'slow_down' }, 429);
+    const method = String(body.method || '');
+    let ok = false;
+    if (method === 'totp' && account.totp) {
+      const secret = await totpSecretOf(c, account);
+      const step = secret ? await totpStep(secret, body.code) : -1;
+      ok = step > (account.totp_last || 0);
+      if (ok) await db.prepare('UPDATE accounts SET totp_last = ? WHERE id = ?').bind(step, account.id).run();
+    } else if (method === 'recovery' && account.totp) {
+      ok = await useRecoveryCode(db, account, body.code);
+      if (ok) {
+        await logEvent(db, account.id, 'recovery_code_used', `${JSON.parse(account.recovery || '[]').length} left`, request);
+        ctx && ctx.waitUntil && ctx.waitUntil(securityEmail(env, account, 'A recovery code was used', 'One of your recovery codes was just used to sign in to your BEV account.', request));
+      }
+    } else if (method === 'email' && account.email_2fa) {
+      const hash = await sha256hex(`code:${account.id}:${String(body.code || '').replace(/\s/g, '')}`);
+      const row = await db.prepare('SELECT * FROM account_tokens WHERE hash = ? AND kind = ?').bind(hash, 'login_code').first();
+      ok = !!row && row.expires > Date.now();
+      if (row) await db.prepare('DELETE FROM account_tokens WHERE hash = ?').bind(hash).run();
+    } else if (method === 'passkey') {
+      try {
+        const r = await verifyAssertion(db, c, url, body.state, body.credential);
+        ok = r.accountId === account.id;
+      } catch { ok = false; }
+    }
+    if (!ok) {
+      await logEvent(db, account.id, 'sign_in_failed', 'wrong two-step code', request);
+      return json({ error: 'wrong_code' }, 401);
+    }
+    return finishSignIn(env, c, db, request, account, t.m === 'discord' ? 'discord' : method, secure, t.back, ctx);
+  }
+  if (path === '/api/account/passkey/options' && post) {
+    // For signing in (no account yet: any passkey for this site), or the second step (that account's passkeys), or confirming it's you.
+    let accountId = null, allow = [];
+    if (body.ticket) {
+      const t = await unseal(String(body.ticket), vaultSecret(c));
+      if (!t || t.k !== '2fa' || t.exp < Date.now()) return json({ error: 'expired' }, 400);
+      accountId = t.a;
+    } else if (body.confirm && me) accountId = me.id;
+    if (accountId) {
+      const keys = await db.prepare('SELECT id, transports FROM passkeys WHERE account_id = ?').bind(accountId).all();
+      allow = (keys.results || []).map((k) => ({ type: 'public-key', id: k.id, transports: k.transports ? JSON.parse(k.transports) : undefined }));
+      if (!allow.length) return json({ error: 'no_passkeys' }, 400);
+    }
+    const { challenge, state } = await newChallenge(c, 'auth', accountId);
+    return json({ state, publicKey: { challenge, rpId: rpId(url), timeout: 120000, userVerification: 'preferred', allowCredentials: allow } });
+  }
+  if (path === '/api/account/passkey/login' && post) {
+    if (await limited(db, `passkey:${ip}`, 30, 900)) return json({ error: 'slow_down' }, 429);
+    let result;
+    try { result = await verifyAssertion(db, c, url, body.state, body.credential); } catch { return json({ error: 'passkey_failed' }, 401); }
+    const account = await accountBy(db, 'id', result.accountId);
+    if (!account) return json({ error: 'passkey_failed' }, 401);
+    if (me && body.confirm) {
+      if (account.id !== me.id) return json({ error: 'passkey_failed' }, 401);
+      await db.prepare('UPDATE account_sessions SET sudo_until = ? WHERE id = ?').bind(Date.now() + SUDO_MS, me.sid).run();
+      return json({ ok: true });
+    }
+    return afterFirstStep(env, c, db, request, account, 'passkey', secure, body.back);
+  }
+  if (path === '/api/account/forgot' && post) {
+    if (await limited(db, `forgot:${ip}`, 5, 3600)) return json({ error: 'slow_down' }, 429);
+    const account = await findForLogin(db, body.login);
+    // The same answer whether or not the account exists, so this can't be used to find out who has one.
+    if (account && account.email && !(await limited(db, `forgot:${account.id}`, 3, 3600))) {
+      const token = await makeToken(db, account.id, 'reset', 3600);
+      await sendEmail(env, account.email, 'Reset your BEV password', 'Reset your password', [`Hi ${esc(account.display_name)},`,
+        `Someone asked to reset the password for <b>@${esc(account.username)}</b>. If it was you, press the button. The link works for 1 hour.`,
+        'If it wasn\'t you, you can ignore this email: your password stays the same.'], { text: 'Choose a new password', url: `${siteUrl(env, url)}/reset?token=${token}` });
+    }
+    return json({ ok: true, email_ready: emailReady(env) });
+  }
+  if (path === '/api/account/reset' && post) {
+    const problem0 = passwordProblem(body.password);
+    if (problem0) return json({ error: problem0 }, 400);
+    const used = await useToken(db, body.token, 'reset');
+    if (!used) return json({ error: 'link_expired' }, 400);
+    const account = await accountBy(db, 'id', used.accountId);
+    if (!account) return json({ error: 'link_expired' }, 400);
+    const problem = passwordProblem(body.password, account);
+    if (problem) return json({ error: problem }, 400);
+    const breached = await passwordBreached(String(body.password));
+    if (breached) return json({ error: 'password_breached', count: breached }, 400);
+    await db.prepare('UPDATE accounts SET pw = ?, email_verified = 1 WHERE id = ?').bind(await hashPassword(String(body.password)), account.id).run();
+    await db.prepare('DELETE FROM account_sessions WHERE account_id = ?').bind(account.id).run();   // everyone else is signed out
+    await logEvent(db, account.id, 'password_reset', null, request);
+    ctx && ctx.waitUntil && ctx.waitUntil(securityEmail(env, account, 'Your BEV password was reset', 'The password for your BEV account was just reset, and every device was signed out.', request));
+    return json({ ok: true, two_step: twoStepMethods(account, 0).length > 0 });
+  }
+  if (path === '/api/account/verify' && post) {
+    const token = String(body.token || '');
+    let used = await useToken(db, token, 'verify');
+    if (used) {
+      await db.prepare('UPDATE accounts SET email_verified = 1 WHERE id = ?').bind(used.accountId).run();
+      await logEvent(db, used.accountId, 'email_verified', null, request);
+      return json({ ok: true, kind: 'verify' });
+    }
+    used = await useToken(db, token, 'email_change');
+    if (used && used.data && EMAIL_RE.test(used.data.email)) {
+      const account = await accountBy(db, 'id', used.accountId);
+      if (await accountBy(db, 'email_lc', used.data.email)) return json({ error: 'email_taken' }, 409);
+      const old = account.email;
+      await db.prepare('UPDATE accounts SET email = ?, email_lc = ?, email_verified = 1, email_2fa = CASE WHEN email_2fa = 1 THEN 1 ELSE 0 END WHERE id = ?')
+        .bind(used.data.email, used.data.email, account.id).run();
+      await logEvent(db, account.id, 'email_changed', maskEmail(used.data.email), request);
+      if (old && old !== used.data.email) {
+        ctx && ctx.waitUntil && ctx.waitUntil(sendEmail(env, old, 'Your BEV email address was changed', 'Your email address was changed', [`Hi ${esc(account.display_name)},`,
+          `The email address for <b>@${esc(account.username)}</b> was changed to ${esc(maskEmail(used.data.email))}.`, 'If this wasn\'t you, contact bevbotsupport@gmail.com straight away.']));
+      }
+      return json({ ok: true, kind: 'email_change' });
+    }
+    return json({ error: 'link_expired' }, 400);
+  }
+
+  /* ----- signed in ----- */
+  if (path === '/api/account' && !post) return json(await accountSelf(env, c, me, request));
+  if (path === '/api/account/logout' && post) {
+    await db.prepare('DELETE FROM account_sessions WHERE id = ?').bind(me.sid).run();
+    return json({ ok: true }, 200, clearSessionCookies(secure));
+  }
+  if (path === '/api/account/reauth' && post) {
+    if (await limited(db, `reauth:${me.id}`, 10, 900)) return json({ error: 'slow_down' }, 429);
+    let ok = false;
+    if (body.password) ok = await checkPassword(String(body.password), me.pw);
+    else if (body.code && me.totp) {
+      const secret = await totpSecretOf(c, me);
+      const step = secret ? await totpStep(secret, body.code) : -1;
+      ok = step > (me.totp_last || 0);
+      if (ok) await db.prepare('UPDATE accounts SET totp_last = ? WHERE id = ?').bind(step, me.id).run();
+    }
+    if (!ok) return json({ error: body.password ? 'wrong_password' : 'wrong_code' }, 401);
+    await db.prepare('UPDATE account_sessions SET sudo_until = ? WHERE id = ?').bind(Date.now() + SUDO_MS, me.sid).run();
+    return json({ ok: true });
+  }
+  if (path === '/api/account/profile' && post) {
+    const p = profileOf(me);
+    const updates = {};
+    if ('display_name' in body) {
+      const d = cleanText(body.display_name, 32);
+      if (!d) return json({ error: 'display_name_empty' }, 400);
+      updates.display_name = d;
+    }
+    if ('public' in body) updates.public = body.public ? 1 : 0;
+    if ('lang' in body) updates.lang = /^[a-z]{2}$/.test(String(body.lang || '')) ? String(body.lang) : null;
+    if ('login_alerts' in body) updates.login_alerts = body.login_alerts ? 1 : 0;
+    const pr = body.profile && typeof body.profile === 'object' ? body.profile : null;
+    if (pr) {
+      if ('bio' in pr) p.bio = cleanText(String(pr.bio || '').replace(/\r/g, ''), 600).replace(/\n{3,}/g, '\n\n');
+      if ('pronouns' in pr) p.pronouns = cleanText(pr.pronouns, 30);
+      if ('location' in pr) p.location = cleanText(pr.location, 40);
+      if ('status' in pr) p.status = { emoji: cleanText(pr.status && pr.status.emoji, 16), text: cleanText(pr.status && pr.status.text, 80) };
+      if ('accent' in pr && /^#[0-9a-f]{6}$/i.test(String(pr.accent || ''))) p.accent = String(pr.accent).toLowerCase();
+      if ('theme' in pr && PROFILE_THEMES.includes(pr.theme)) p.theme = pr.theme;
+      if ('tz' in pr) p.tz = cleanText(pr.tz, 64);
+      if ('links' in pr) {
+        const links = (Array.isArray(pr.links) ? pr.links : []).slice(0, PROFILE_LINKS_MAX).map((l) => ({ label: cleanText(l && l.label, 30), url: cleanText(l && l.url, 200) }));
+        if (links.some((l) => !/^https:\/\/[^\s<>"]+\.[^\s<>"]+$/i.test(l.url))) return json({ error: 'link_format' }, 400);
+        p.links = links;
+      }
+      if ('tags' in pr) p.tags = (Array.isArray(pr.tags) ? pr.tags : []).map((t) => cleanText(t, 24)).filter(Boolean).slice(0, 8);
+      if ('featured' in pr) p.featured = ID_RE.test(String(pr.featured || '')) ? String(pr.featured) : null;
+      if ('hidden_servers' in pr) p.hidden_servers = (Array.isArray(pr.hidden_servers) ? pr.hidden_servers : []).map(String).filter((id) => ID_RE.test(id)).slice(0, 200);
+      if ('show' in pr && pr.show && typeof pr.show === 'object') {
+        for (const k of Object.keys(p.show)) if (k in pr.show) p.show[k] = !!pr.show[k];
+      }
+      updates.profile = JSON.stringify(p);
+    }
+    const cols = Object.keys(updates);
+    if (cols.length) await db.prepare(`UPDATE accounts SET ${cols.map((k) => k + ' = ?').join(', ')} WHERE id = ?`).bind(...cols.map((k) => updates[k]), me.id).run();
+    return json(await accountSelf(env, c, await accountBy(db, 'id', me.id).then((a) => ({ ...a, sid: me.sid, sudo_until: me.sudo_until })), request));
+  }
+  if (path === '/api/account/username' && post) {
+    const name = cleanUsername(body.username);
+    const problem = usernameProblem(name);
+    if (problem) return json({ error: problem }, 400);
+    if (name === me.username_lc) return json({ ok: true });
+    if ((me.username_at || 0) + USERNAME_EVERY > Date.now()) return json({ error: 'username_too_soon', next: (me.username_at || 0) + USERNAME_EVERY }, 400);
+    if (await accountBy(db, 'username_lc', name)) return json({ error: 'username_taken' }, 409);
+    try {
+      await db.prepare('UPDATE accounts SET username = ?, username_lc = ?, username_at = ? WHERE id = ?').bind(name, name, Date.now(), me.id).run();
+    } catch {
+      return json({ error: 'username_taken' }, 409);
+    }
+    await logEvent(db, me.id, 'username_changed', `@${me.username} → @${name}`, request);
+    return json({ ok: true, username: name });
+  }
+  if (path === '/api/account/email' && post) {
+    const email = cleanText(body.email, 254).toLowerCase();
+    if (!EMAIL_RE.test(email)) return json({ error: 'email_format' }, 400);
+    if (await accountBy(db, 'email_lc', email)) return json({ error: 'email_taken' }, 409);
+    if (await limited(db, `emailchange:${me.id}`, 5, 3600)) return json({ error: 'slow_down' }, 429);
+    const sent = await sendVerifyEmail(env, db, url, me, email, true);
+    return sent ? json({ ok: true }) : json({ error: 'email_failed' }, 503);
+  }
+  if (path === '/api/account/verify/resend' && post) {
+    if (me.email_verified) return json({ ok: true, already: true });
+    if (await limited(db, `verify:${me.id}`, 3, 3600)) return json({ error: 'slow_down' }, 429);
+    return (await sendVerifyEmail(env, db, url, me)) ? json({ ok: true }) : json({ error: 'email_failed' }, 503);
+  }
+  if (path === '/api/account/password' && post) {
+    const next = String(body.password || '');
+    const problem = passwordProblem(next, me);
+    if (problem) return json({ error: problem }, 400);
+    const breached = await passwordBreached(next);
+    if (breached) return json({ error: 'password_breached', count: breached }, 400);
+    await db.prepare('UPDATE accounts SET pw = ? WHERE id = ?').bind(await hashPassword(next), me.id).run();
+    if (body.sign_out_others !== false) await db.prepare('DELETE FROM account_sessions WHERE account_id = ? AND id != ?').bind(me.id, me.sid).run();
+    await logEvent(db, me.id, 'password_changed', null, request);
+    ctx && ctx.waitUntil && ctx.waitUntil(securityEmail(env, me, 'Your BEV password was changed', 'The password for your BEV account was just changed.', request));
+    return json({ ok: true });
+  }
+  if (path === '/api/account/2fa/totp/setup' && post) {
+    const secret = base32(randomBytes(20));
+    await db.prepare('DELETE FROM account_tokens WHERE account_id = ? AND kind = ?').bind(me.id, 'totp_setup').run();
+    await db.prepare('INSERT INTO account_tokens (hash, account_id, kind, expires, data) VALUES (?, ?, ?, ?, ?)')
+      .bind(await sha256hex('totp_setup:' + me.id), me.id, 'totp_setup', Date.now() + 15 * 60 * 1000, JSON.stringify({ s: await seal({ s: secret }, vaultSecret(c)) })).run();
+    const label = encodeURIComponent('BEV:' + me.username);
+    return json({ secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=BEV&algorithm=SHA1&digits=6&period=30` });
+  }
+  if (path === '/api/account/2fa/totp/enable' && post) {
+    const row = await db.prepare('SELECT * FROM account_tokens WHERE hash = ? AND kind = ?').bind(await sha256hex('totp_setup:' + me.id), 'totp_setup').first();
+    if (!row || row.expires < Date.now()) return json({ error: 'setup_expired' }, 400);
+    const sealed = JSON.parse(row.data).s;
+    const v = await unseal(sealed, vaultSecret(c));
+    const step = v ? await totpStep(unbase32(v.s), body.code) : -1;
+    if (step < 0) return json({ error: 'wrong_code' }, 401);
+    const codes = makeRecoveryCodes();
+    const hashes = await Promise.all(codes.map((x) => sha256hex(x)));
+    await db.prepare('UPDATE accounts SET totp = ?, totp_last = ?, recovery = ? WHERE id = ?').bind(sealed, step, JSON.stringify(hashes), me.id).run();
+    await db.prepare('DELETE FROM account_tokens WHERE hash = ?').bind(row.hash).run();
+    await logEvent(db, me.id, '2fa_on', 'authenticator app', request);
+    ctx && ctx.waitUntil && ctx.waitUntil(securityEmail(env, me, 'Two-step sign-in is on', 'An authenticator app was added to your BEV account. You\'ll need a code from it when you sign in.', request));
+    return json({ ok: true, recovery: codes });
+  }
+  if (path === '/api/account/2fa/totp/disable' && post) {
+    await db.prepare('UPDATE accounts SET totp = NULL, totp_last = 0, recovery = NULL WHERE id = ?').bind(me.id).run();
+    await logEvent(db, me.id, '2fa_off', 'authenticator app', request);
+    ctx && ctx.waitUntil && ctx.waitUntil(securityEmail(env, me, 'Your authenticator app was removed', 'The authenticator app was removed from your BEV account.', request));
+    return json({ ok: true });
+  }
+  if (path === '/api/account/2fa/recovery' && post) {
+    if (!me.totp) return json({ error: 'bad_request' }, 400);
+    const codes = makeRecoveryCodes();
+    await db.prepare('UPDATE accounts SET recovery = ? WHERE id = ?').bind(JSON.stringify(await Promise.all(codes.map((x) => sha256hex(x)))), me.id).run();
+    await logEvent(db, me.id, 'recovery_codes_new', null, request);
+    return json({ ok: true, recovery: codes });
+  }
+  if (path === '/api/account/2fa/email' && post) {
+    if (body.on && !(me.email && me.email_verified)) return json({ error: 'email_unverified' }, 400);
+    if (body.on && !emailReady(env)) return json({ error: 'email_not_ready' }, 503);
+    await db.prepare('UPDATE accounts SET email_2fa = ? WHERE id = ?').bind(body.on ? 1 : 0, me.id).run();
+    await logEvent(db, me.id, body.on ? '2fa_on' : '2fa_off', 'email codes', request);
+    return json({ ok: true });
+  }
+  if (path === '/api/account/passkeys/options' && post) {
+    const keys = await db.prepare('SELECT id FROM passkeys WHERE account_id = ?').bind(me.id).all();
+    if ((keys.results || []).length >= 10) return json({ error: 'too_many_passkeys' }, 400);
+    const { challenge, state } = await newChallenge(c, 'reg', me.id);
+    return json({ state, publicKey: {
+      challenge, rp: { name: 'BEV', id: rpId(url) }, user: { id: toB64u(te.encode(me.id)), name: me.username, displayName: me.display_name },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -8 }, { type: 'public-key', alg: -257 }],
+      timeout: 120000, attestation: 'none', excludeCredentials: (keys.results || []).map((k) => ({ type: 'public-key', id: k.id })),
+      authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'preferred' },
+    } });
+  }
+  if (path === '/api/account/passkeys/add' && post) {
+    let reg;
+    try { reg = await verifyRegistration(c, url, body.state, body.credential); } catch { return json({ error: 'passkey_failed' }, 400); }
+    if (reg.accountId !== me.id) return json({ error: 'passkey_failed' }, 400);
+    const name = cleanText(body.name, 40) || clientDevice(request);
+    const transports = Array.isArray(body.credential && body.credential.transports) ? JSON.stringify(body.credential.transports.map(String).slice(0, 6)) : null;
+    try {
+      await db.prepare('INSERT INTO passkeys (id, account_id, jwk, alg, counter, name, created, transports) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(reg.id, me.id, JSON.stringify(reg.jwk), reg.alg, reg.counter, name, Date.now(), transports).run();
+    } catch {
+      return json({ error: 'passkey_exists' }, 409);
+    }
+    await logEvent(db, me.id, 'passkey_added', name, request);
+    ctx && ctx.waitUntil && ctx.waitUntil(securityEmail(env, me, 'A passkey was added to your BEV account', `A passkey called <b>${esc(name)}</b> was added. It can be used to sign in.`, request));
+    return json({ ok: true });
+  }
+  if (path === '/api/account/passkeys/rename' && post) {
+    await db.prepare('UPDATE passkeys SET name = ? WHERE id = ? AND account_id = ?').bind(cleanText(body.name, 40) || 'Passkey', String(body.id || ''), me.id).run();
+    return json({ ok: true });
+  }
+  if (path === '/api/account/passkeys/remove' && post) {
+    const r = await db.prepare('DELETE FROM passkeys WHERE id = ? AND account_id = ?').bind(String(body.id || ''), me.id).run();
+    if (r.meta && r.meta.changes) {
+      await logEvent(db, me.id, 'passkey_removed', null, request);
+      ctx && ctx.waitUntil && ctx.waitUntil(securityEmail(env, me, 'A passkey was removed from your BEV account', 'A passkey was removed from your account.', request));
+    }
+    return json({ ok: true });
+  }
+  if (path === '/api/account/sessions/revoke' && post) {
+    if (body.id === 'others') await db.prepare('DELETE FROM account_sessions WHERE account_id = ? AND id != ?').bind(me.id, me.sid).run();
+    else await db.prepare('DELETE FROM account_sessions WHERE account_id = ? AND id = ?').bind(me.id, String(body.id || '')).run();
+    await logEvent(db, me.id, 'signed_out_device', body.id === 'others' ? 'every other device' : null, request);
+    return json({ ok: true, signed_out_here: body.id === me.sid }, 200, body.id === me.sid ? clearSessionCookies(secure) : []);
+  }
+  if ((path === '/api/account/avatar' || path === '/api/account/banner') && post) {
+    const kind = path.endsWith('avatar') ? 'a' : 'b';
+    if (await limited(db, `img:${me.id}`, 20, 3600)) return json({ error: 'slow_down' }, 429);
+    if (body.remove) {
+      await db.prepare('DELETE FROM account_images WHERE key = ?').bind(`${kind}:${me.id}`).run();
+      await db.prepare(`UPDATE accounts SET ${kind === 'a' ? 'avatar_v' : 'banner_v'} = 0 WHERE id = ?`).bind(me.id).run();
+      return json({ ok: true, url: null });
+    }
+    let bytes = null;
+    if (kind === 'a' && body.import === 'discord') {
+      let du = null;
+      try { du = me.discord ? JSON.parse(me.discord) : null; } catch { du = null; }
+      const src = discordAvatarUrl(du, 256);
+      if (!src) return json({ error: 'no_discord_avatar' }, 400);
+      try {
+        const r = await fetch(src, { signal: AbortSignal.timeout(8000) });
+        if (r.ok) bytes = new Uint8Array(await r.arrayBuffer());
+      } catch { bytes = null; }
+      if (!bytes) return json({ error: 'import_failed' }, 502);
+    } else {
+      const m = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(String(body.image || ''));
+      if (!m) return json({ error: 'image_type' }, 400);
+      try { bytes = Uint8Array.from(atob(m[2]), (ch) => ch.charCodeAt(0)); } catch { return json({ error: 'image_type' }, 400); }
+    }
+    const problem = await saveImage(db, me, kind, bytes);
+    if (problem) return json({ error: problem }, 400);
+    const fresh = await accountBy(db, 'id', me.id);
+    return json({ ok: true, url: imageUrl(kind, fresh) });
+  }
+  if (path === '/api/account/discord/link' && !post) return redirect('/auth/login?link=1');
+  if (path === '/api/account/discord/unlink' && post) {
+    if (!me.discord_id) return json({ ok: true });
+    const t = me.discord_tok ? await unseal(me.discord_tok, vaultSecret(c)) : null;
+    if (t && t.r) {
+      try {
+        await fetch(DISCORD + '/oauth2/token/revoke', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ client_id: c.clientId, client_secret: c.clientSecret, token: t.r, token_type_hint: 'refresh_token' }), signal: AbortSignal.timeout(5000) });
+      } catch { /* unlinked here either way */ }
+    }
+    await db.prepare('UPDATE accounts SET discord_id = NULL, discord = NULL, discord_tok = NULL, servers = NULL WHERE id = ?').bind(me.id).run();
+    viewCache.delete(String(me.discord_id));
+    await logEvent(db, me.id, 'discord_unlinked', null, request);
+    ctx && ctx.waitUntil && ctx.waitUntil(securityEmail(env, me, 'Discord was unlinked from your BEV account', 'Your Discord account was unlinked. Link it again to use the dashboard.', request));
+    return json({ ok: true });
+  }
+  if (path === '/api/account/export' && !post) {
+    const data = await accountSelf(env, c, me, request);
+    data.exported = new Date().toISOString();
+    return new Response(JSON.stringify(data, null, 2), { headers: { 'content-type': 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="bev-account-${me.username}.json"`, 'cache-control': 'no-store' } });
+  }
+  if (path === '/api/account/delete' && post) {
+    if (cleanUsername(body.confirm) !== me.username_lc) return json({ error: 'confirm_username' }, 400);
+    const t = me.discord_tok ? await unseal(me.discord_tok, vaultSecret(c)) : null;
+    if (t && t.r && c.clientSecret) {
+      try {
+        await fetch(DISCORD + '/oauth2/token/revoke', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ client_id: c.clientId, client_secret: c.clientSecret, token: t.r, token_type_hint: 'refresh_token' }), signal: AbortSignal.timeout(5000) });
+      } catch { /* deleted either way */ }
+    }
+    const old = { ...me };
+    await db.batch([
+      db.prepare('DELETE FROM passkeys WHERE account_id = ?').bind(me.id),
+      db.prepare('DELETE FROM account_sessions WHERE account_id = ?').bind(me.id),
+      db.prepare('DELETE FROM account_tokens WHERE account_id = ?').bind(me.id),
+      db.prepare('DELETE FROM account_events WHERE account_id = ?').bind(me.id),
+      db.prepare('DELETE FROM account_images WHERE key IN (?, ?)').bind('a:' + me.id, 'b:' + me.id),
+      db.prepare('DELETE FROM accounts WHERE id = ?').bind(me.id),
+    ]);
+    if (old.discord_id) viewCache.delete(String(old.discord_id));
+    ctx && ctx.waitUntil && ctx.waitUntil(sendEmail(env, old.email_verified ? old.email : null, 'Your BEV account was deleted', 'Your account was deleted',
+      [`Hi ${esc(old.display_name)},`, `Your BEV account <b>@${esc(old.username)}</b> and everything in it has been deleted. Your username is free for someone else to use.`]));
+    return json({ ok: true }, 200, clearSessionCookies(secure));
+  }
+  return json({ error: 'not_found' }, 404);
+}
+
+/* ---------- Discord sign-in, linking and the list of servers they own ---------- */
+
+// After Discord says who they are: link it, sign in with it, or hold it until they make an account.
+async function discordArrived(env, c, request, url, secure, purpose, back, user, token, ctx) {
+  const db = await accountDb(env);
+  if (!db) return redirect('/login?error=setup');
+  const current = await readAccount(request, env, c, secure);
+  const owner = await accountBy(db, 'discord_id', String(user.id));
+  if (purpose === 'link' || (current && !current.discord_id && !owner)) {
+    if (!current) return redirect('/login?error=signin_first');
+    if (owner && owner.id !== current.id) return redirect('/account?error=discord_taken#connections');
+    if (current.discord_id && current.discord_id !== String(user.id)) return redirect('/account?error=unlink_first#connections');
+    await saveDiscordLink(db, c, current.id, user, token);
+    await logEvent(db, current.id, 'discord_linked', user.username, request);
+    if (ctx && ctx.waitUntil) ctx.waitUntil(securityEmail(env, current, 'Discord was linked to your BEV account', `The Discord account <b>@${esc(user.username || '')}</b> was linked.`, request));
+    return redirect('/account?linked=1#connections');
+  }
+  if (owner) {
+    if (owner.disabled) return redirect('/login?error=disabled');
+    await saveDiscordLink(db, c, owner.id, user, token);    // fresh tokens
+    const methods = twoStepMethods(owner, await passkeyCount(db, owner.id));
+    if (methods.length) {
+      const ticket = await seal({ k: '2fa', a: owner.id, m: 'discord', exp: Date.now() + 10 * 60 * 1000, back }, vaultSecret(c));
+      return redirect('/login?step=2&ticket=' + encodeURIComponent(ticket) + '&methods=' + methods.join(','));
+    }
+    const cookies = await createAccountSession(db, c, request, owner, 'discord', secure);
+    await logEvent(db, owner.id, 'sign_in', 'discord', request);
+    return redirect(back || '/servers.html', cookies);
+  }
+  // No account has this Discord yet: remember it for 30 minutes while they sign up (or sign in to the account they already have).
+  const pending = await seal({ u: user, t: token, exp: Date.now() + 30 * 60 * 1000 }, vaultSecret(c));
+  return redirect('/signup?discord=1', [setCookie(pendingCookie(secure), pending, 1800, secure)]);
+}
+
+// The dashboard's list of servers also tells the account which servers they own, for their profile.
+async function rememberOwnedServers(env, account, view) {
+  if (!account) return;
+  const owned = view.servers.filter((s) => s.owner && s.botPresent).map((s) => ({ id: s.id, name: s.name }));
+  const text = JSON.stringify(owned);
+  if (text === account.servers) return;
+  try {
+    const db = await accountDb(env);
+    await db.prepare('UPDATE accounts SET servers = ? WHERE id = ?').bind(text, account.id).run();
+    account.servers = text;
+  } catch { /* the profile shows the old list */ }
+}
+
+/* ---------- owners on Find a server ---------- */
+
+async function ownerProfiles(env, ownerIds) {
+  const out = new Map();
+  const db = await accountDb(env);
+  const ids = [...new Set(ownerIds.filter((id) => ID_RE.test(String(id))).map(String))];
+  if (!db || !ids.length) return out;
+  for (let i = 0; i < ids.length; i += 90) {
+    const part = ids.slice(i, i + 90);
+    const rows = await db.prepare(`SELECT id, username, display_name, avatar_v, discord_id, public, disabled FROM accounts WHERE discord_id IN (${part.map(() => '?').join(',')})`)
+      .bind(...part).all();
+    for (const a of rows.results || []) {
+      if (a.disabled || !a.public) continue;
+      out.set(String(a.discord_id), { username: a.username, display_name: a.display_name, avatar: a.avatar_v ? `/img/a/${a.id}?v=${a.avatar_v}` : null });
+    }
+  }
+  return out;
+}
+
+/* ---------- site admins: accounts by username ---------- */
+
+async function accountsByDiscord(env, ids) {
+  const out = new Map();
+  const db = await accountDb(env);
+  if (!db || !ids.length) return out;
+  const rows = await db.prepare(`SELECT username, display_name, discord_id, avatar_v, id FROM accounts WHERE discord_id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
+  for (const a of rows.results || []) out.set(String(a.discord_id), a);
+  return out;
+}
+
+const ADMIN_ACCOUNT_ACTIONS = ['disable', 'enable', 'signout', 'clear_profile', 'clear_avatar', 'clear_banner'];
+
+async function adminAccounts(request, env, c, url, s) {
+  const db = await accountDb(env);
+  if (!db) return json({ error: 'no_database' }, 503);
+  if (request.method === 'GET') {
+    const q = lc(url.searchParams.get('q')).replace(/^@/, '').slice(0, 64);
+    const total = await db.prepare('SELECT COUNT(*) AS n FROM accounts').first();
+    const rows = q
+      ? await db.prepare('SELECT * FROM accounts WHERE username_lc LIKE ?1 OR email_lc LIKE ?1 OR lower(display_name) LIKE ?1 OR discord_id = ?2 ORDER BY created DESC LIMIT 50').bind('%' + q.replace(/[%_]/g, '') + '%', q).all()
+      : await db.prepare('SELECT * FROM accounts ORDER BY created DESC LIMIT 50').all();
+    return json({ total: total ? total.n : 0, accounts: (rows.results || []).map((a) => {
+      let du = null;
+      try { du = a.discord ? JSON.parse(a.discord) : null; } catch { du = null; }
+      return { id: a.id, username: a.username, display_name: a.display_name, email: maskEmail(a.email), email_verified: !!a.email_verified, created: a.created,
+        last_login: a.last_login || null, public: !!a.public, disabled: !!a.disabled, two_step: !!(a.totp || a.email_2fa), avatar: imageUrl('a', a),
+        discord: du ? { id: du.id, username: du.username } : null };
+    }) });
+  }
+  if (!(c.mainAdminIds || c.adminIds).includes(String(s.session.user.id))) return json({ error: 'need_main_admin' }, 403);
+  const body = (await readJson(request, 2000)) || {};
+  const action = String(body.action || '');
+  const target = await accountBy(db, 'id', String(body.id || ''));
+  if (!target || !ADMIN_ACCOUNT_ACTIONS.includes(action)) return json({ error: 'bad_request' }, 400);
+  if (action === 'disable') {
+    await db.prepare('UPDATE accounts SET disabled = 1 WHERE id = ?').bind(target.id).run();
+    await db.prepare('DELETE FROM account_sessions WHERE account_id = ?').bind(target.id).run();
+  } else if (action === 'enable') await db.prepare('UPDATE accounts SET disabled = 0 WHERE id = ?').bind(target.id).run();
+  else if (action === 'signout') await db.prepare('DELETE FROM account_sessions WHERE account_id = ?').bind(target.id).run();
+  else if (action === 'clear_profile') await db.prepare("UPDATE accounts SET profile = '{}', display_name = username WHERE id = ?").bind(target.id).run();
+  else if (action === 'clear_avatar' || action === 'clear_banner') {
+    const k = action === 'clear_avatar' ? 'a' : 'b';
+    await db.prepare('DELETE FROM account_images WHERE key = ?').bind(`${k}:${target.id}`).run();
+    await db.prepare(`UPDATE accounts SET ${k === 'a' ? 'avatar_v' : 'banner_v'} = 0 WHERE id = ?`).bind(target.id).run();
+  }
+  await logEvent(db, target.id, 'admin_' + action, `by a site admin (${s.session.user.name})`, null);
+  return json({ ok: true });
+}
+
 /* ---------- entry ---------- */
 
 export default {
@@ -2492,18 +3893,20 @@ export default {
     try {
       // Signing in always works, so admins can still sign in while the site is in maintenance.
       if (path === '/auth/login' && request.method === 'GET') return withSecurity(await login(c, url, secure));
-      if (path === '/auth/callback' && request.method === 'GET') return withSecurity(await callback(request, c, url, secure));
-      if (path === '/auth/logout' && request.method === 'POST') return withSecurity(await logout(request, c, url, secure));
+      if (path === '/auth/callback' && request.method === 'GET') return withSecurity(await callback(request, env, c, url, secure, ctx));
+      if (path === '/auth/logout' && request.method === 'POST') return withSecurity(await logout(request, env, c, url, secure));
+      if (path.startsWith('/img/') && request.method === 'GET') return (await imageRoute(env, url)) || withSecurity(new Response('Not found', { status: 404 }));
       if (path === '/llms.txt' && (request.method === 'GET' || request.method === 'HEAD')) return withSecurity(await llmsTxt(request, env, c));
       if (STATIC_FILE.test(path)) return env.ASSETS.fetch(request);
 
       const site = await loadSite(env);
       applyAdmins(c, site);
-      const session = await readSession(request, c, secure);
+      const account = await readAccount(request, env, c, secure);
+      const session = account ? await legacySession(env, c, account) : null;
       const admin = !!session && c.adminIds.includes(String(session.user.id));
       // Main site admins see everything on any dashboard they can open, even parts a server took away. Regular site admins don't.
       const mainAdmin = admin && (c.mainAdminIds || c.adminIds).includes(String(session.user.id));
-      const s = { site, session, admin, mainAdmin, down: maintenanceOn(site.maintenance) };
+      const s = { site, session, account, admin, mainAdmin, down: maintenanceOn(site.maintenance) };
 
       // Payment providers telling BEV about a subscription: checked against the provider itself, so they skip sign-in.
       if (path === '/api/stripe/webhook' && request.method === 'POST') return withSecurity(await stripeWebhook(request, env, c));
@@ -2514,9 +3917,14 @@ export default {
         return maintenancePage(site.maintenance, request.method);
       }
       if (path === '/api/updates') return withSecurity(await updatesApi(request, env, url, s));
+      if (path === '/api/profile' || path === '/api/account' || path.startsWith('/api/account/')) return withSecurity(await accountApi(request, env, c, url, secure, s, ctx));
       if (path.startsWith('/api/')) return withSecurity(await api(request, c, url, secure, s, env));
       if (DASHBOARD_PATHS.has(path)) return await dashboardPage(request, env, ctx, c, secure, s);
       if (ADMIN_PATHS.has(path)) return await adminPage(request, env, ctx, secure, s);
+      // A profile: /u/<username> shows profile.html, which loads the profile itself.
+      if (/^\/u\/[A-Za-z0-9_.]{3,20}\/?$/.test(path)) {
+        return await servePage(new Request(new URL('/profile', url), request), env, ctx, s, { noStore: true, count: false });
+      }
       // A bracket's page: /bracket/<server>/<bracket> shows bracket.html, which loads the bracket itself.
       if (/^\/bracket\/\d{15,25}\/\d{1,10}\/?$/.test(path)) {
         return await servePage(new Request(new URL('/bracket', url), request), env, ctx, s, { noStore: true, count: false });

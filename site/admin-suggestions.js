@@ -174,7 +174,7 @@
   function load(quiet) {
     if (!quiet) show('jrbusy');
     return request('/api/admin/suggestions').then(function (r) {
-      if (r.status === 401) { root.location.assign('/auth/login'); return; }
+      if (r.status === 401) { root.location.assign('/login?back=' + encodeURIComponent(root.location.pathname)); return; }
       if (r.status !== 200 || !Array.isArray(r.data.suggestions)) {
         if (!quiet) fail("Couldn't load the suggestions", errorText(r));
         return;
