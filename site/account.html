@@ -21,7 +21,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="/styles.css?v=c480a3cd78">
+<link rel="stylesheet" href="/styles.css?v=ca058dccd6">
 </head>
 <body class="suggest acpg" data-page="account">
 <a class="skip" href="#main">Skip to content</a>
@@ -93,6 +93,21 @@
 <h3>Look</h3>
 <label class="flabel" for="paccent">Accent colour</label><input type="color" id="paccent" class="accolor">
 <p class="flabel">Theme</p><div class="acswatches" id="pthemes" role="radiogroup" aria-label="Profile theme"></div>
+<h4 class="acsubh">Profile background</h4>
+<p class="fnote">Shown behind your profile card, filling the whole page. Without one, your profile uses your theme and accent colour.</p>
+<div class="acbgprev" id="pbgprev" aria-hidden="true"><div class="acbgimg" id="pbgimg"></div><div class="acbgshade" id="pbgshade"></div><div class="acbgcard"><span></span><i></i><i></i></div></div>
+<div class="acrow"><button class="mini" id="pbgupload" type="button">Upload a background</button><button class="mini danger" id="pbgremove" type="button" hidden>Remove background</button>
+<input type="file" id="pbgfile" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div>
+<p class="fnote" id="pbgmsg" role="status" hidden></p>
+<div id="pbgopts">
+<span class="flabel" id="pbgblurl">Blur</span>
+<div class="seg" id="pbgblur" role="radiogroup" aria-labelledby="pbgblurl"><button type="button" role="radio" data-v="none">None</button><button type="button" role="radio" data-v="soft">Soft</button><button type="button" role="radio" data-v="strong">Strong</button></div>
+<label class="flabel" for="pbgdim">Darken it <span class="acsub" id="pbgdimv"></span></label>
+<input type="range" id="pbgdim" class="acrange" min="0" max="80" step="5">
+<span class="flabel" id="pbgposl">Which part to show</span>
+<div class="seg" id="pbgpos" role="radiogroup" aria-labelledby="pbgposl"><button type="button" role="radio" data-v="top">Top</button><button type="button" role="radio" data-v="center">Middle</button><button type="button" role="radio" data-v="bottom">Bottom</button></div>
+</div>
+<p class="fnote">Up to 1920×1080 (bigger pictures are shrunk). Animated GIFs, WebPs and PNGs stay animated, up to 1.9 MB. Blur and darkness are saved with Save profile.</p>
 </div>
 <div class="panel accard ">
 <h3>What your profile shows</h3>
@@ -219,7 +234,7 @@
 <script src="/supportchat.js?v=a2936a4c47" defer></script>
 
 <script src="/qrcode.js?v=4c79be1679" defer></script>
-<script src="/acct.js?v=8840169fbd" defer></script>
-<script src="/account.js?v=044f5e27a5" defer></script>
+<script src="/acct.js?v=894f10dd75" defer></script>
+<script src="/account.js?v=50948edb5b" defer></script>
 </body>
 </html>

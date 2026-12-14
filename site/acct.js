@@ -223,8 +223,54 @@
     return /^\/[\w\-./?=&%#]*$/.test(b) && b.indexOf('//') !== 0 ? b : '';
   }
 
+  // The badge label floats above the page, positioned against the window and kept on screen, so a card's edge
+  // (which hides anything sticking out of it) can't cut it off.
+  var tip = null, tipFor = null;
+  function showTip(b) {
+    if (!tip) {
+      tip = el('div', 'bdgtip');
+      tip.setAttribute('role', 'tooltip');
+      tip.id = 'bdgtip';
+      tip.hidden = true;
+      doc.body.append(tip);
+    }
+    tipFor = b;
+    tip.textContent = b.getAttribute('data-tip') || '';
+    tip.hidden = false;
+    var r = b.getBoundingClientRect(), vw = doc.documentElement.clientWidth;
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    var left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), vw - w - 8);
+    var above = r.top - h - 10 >= 8;
+    tip.style.left = left + 'px';
+    tip.style.top = (above ? r.top - h - 10 : r.bottom + 10) + 'px';
+    tip.style.setProperty('--arrow', (r.left + r.width / 2 - left) + 'px');
+    tip.classList.toggle('below', !above);
+    b.setAttribute('aria-describedby', 'bdgtip');
+  }
+  function hideTip() {
+    if (tip) tip.hidden = true;
+    if (tipFor) tipFor.removeAttribute('aria-describedby');
+    tipFor = null;
+  }
+  var tipsWired = false;
+  function wireTips() {
+    if (tipsWired) return;
+    tipsWired = true;
+    doc.addEventListener('pointerover', function (e) { var b = e.target.closest && e.target.closest('.bdg'); if (b) showTip(b); });
+    doc.addEventListener('pointerout', function (e) {
+      var b = e.target.closest && e.target.closest('.bdg');
+      if (b && b === tipFor && doc.activeElement !== b && !(e.relatedTarget && b.contains(e.relatedTarget))) hideTip();
+    });
+    doc.addEventListener('focusin', function (e) { var b = e.target.closest && e.target.closest('.bdg'); if (b) showTip(b); else hideTip(); });
+    doc.addEventListener('focusout', function (e) { if (e.target === tipFor) hideTip(); });
+    doc.addEventListener('keydown', function (e) { if (e.key === 'Escape') hideTip(); });
+    root.addEventListener('scroll', hideTip, { passive: true });
+    root.addEventListener('resize', hideTip);
+  }
+
   // One badge, like Discord's: an icon with its name (and what it's for) on hover, focus or tap.
   function badgeIcon(b, locked) {
+    wireTips();
     var s = el('span', 'bdg g-' + (b.group || 'x') + (locked ? ' locked' : ''));
     s.tabIndex = 0;
     s.setAttribute('role', 'img');

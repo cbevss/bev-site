@@ -112,6 +112,47 @@
     b.style.backgroundImage = me.banner ? 'url("' + me.banner + '")' : '';
     b.className = 'acbanner t-' + (me.profile.theme || 'midnight') + (me.banner ? ' img' : '');
     $('pbanremove').hidden = !me.banner;
+    drawBackground();
+  }
+  // The background preview: their picture with the blur and darkness they picked, behind a little card.
+  var bgSettings = null;
+  function drawBackground() {
+    var p = me.profile || {};
+    if (!bgSettings) bgSettings = Object.assign({ blur: 'none', dim: 35, pos: 'center' }, p.bg || {});
+    var prev = $('pbgprev'), img = $('pbgimg');
+    prev.className = 'acbgprev t-' + (p.theme || 'midnight') + (me.background ? ' img' : '');
+    prev.style.setProperty('--accent', p.accent || '#2563eb');
+    img.style.backgroundImage = me.background ? 'url("' + me.background + '")' : '';
+    img.style.backgroundPosition = 'center ' + bgSettings.pos;
+    var blur = { none: 0, soft: 3, strong: 8 }[bgSettings.blur] || 0;
+    img.style.filter = me.background && blur ? 'blur(' + blur + 'px)' : '';
+    $('pbgshade').style.opacity = me.background ? String(bgSettings.dim / 100) : '0';
+    $('pbgremove').hidden = !me.background;
+    $('pbgopts').hidden = !me.background;
+    segSet($('pbgblur'), bgSettings.blur);
+    segSet($('pbgpos'), bgSettings.pos);
+    $('pbgdim').value = String(bgSettings.dim);
+    $('pbgdimv').textContent = bgSettings.dim + '%';
+  }
+  function segSet(box, value) {
+    box.querySelectorAll('button').forEach(function (b) {
+      var on = b.getAttribute('data-v') === value;
+      b.setAttribute('aria-checked', String(on)); b.setAttribute('aria-pressed', String(on)); b.tabIndex = on ? 0 : -1;
+    });
+  }
+  function segWire(box, key) {
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      bgSettings[key] = b.getAttribute('data-v'); drawBackground();
+    });
+    box.addEventListener('keydown', function (e) {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].indexOf(e.key) < 0) return;
+      e.preventDefault();
+      var list = Array.prototype.slice.call(box.querySelectorAll('button'));
+      var i = list.findIndex(function (b) { return b.getAttribute('aria-checked') === 'true'; });
+      var n = list[(i + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + list.length) % list.length];
+      bgSettings[key] = n.getAttribute('data-v'); drawBackground(); n.focus();
+    });
   }
   function drawLinks(links) {
     var box = $('plinks');
@@ -144,16 +185,21 @@
       A.api('/api/account/profile', { display_name: $('pdisplay').value, public: $('ppublic').checked, profile: {
         pronouns: $('ppronouns').value, location: $('plocation').value, status: { emoji: $('pstatusemoji').value, text: $('pstatus').value },
         bio: $('pbio').value, accent: $('paccent').value, theme: theme ? theme.value : 'midnight', links: links,
-        tags: $('ptags').value.split(',').map(function (t) { return t.trim(); }).filter(Boolean), tz: $('ptz').value, featured: $('pfeatured').value, show: show } }).then(function (r) {
+        tags: $('ptags').value.split(',').map(function (t) { return t.trim(); }).filter(Boolean), tz: $('ptz').value, featured: $('pfeatured').value, show: show,
+        bg: bgSettings || undefined } }).then(function (r) {
         A.busy(btn, false);
         if (r.status !== 200) return A.note($('pmsg'), A.errorText(r), false);
-        data = r.data; me = r.data.account; servers = r.data.servers || servers;
+        data = r.data; me = r.data.account; servers = r.data.servers || servers; bgSettings = null;
         draw();
         A.note($('pmsg'), '✅ Profile saved.', true);
       });
     });
     picture('a', $('pavfile'), $('pavupload'), $('pavremove'), $('pavmsg'));
     picture('b', $('pbanfile'), $('pbanupload'), $('pbanremove'), $('pbanmsg'));
+    picture('g', $('pbgfile'), $('pbgupload'), $('pbgremove'), $('pbgmsg'));
+    segWire($('pbgblur'), 'blur');
+    segWire($('pbgpos'), 'pos');
+    $('pbgdim').addEventListener('input', function () { bgSettings.dim = Number($('pbgdim').value); drawBackground(); });
     $('pavdiscord').addEventListener('click', function () {
       var btn = $('pavdiscord');
       A.busy(btn, true, 'Importing…');
@@ -168,9 +214,9 @@
   function picture(kind, file, upload, remove, msg) {
     upload.addEventListener('click', function () { file.click(); });
     remove.addEventListener('click', function () {
-      A.api('/api/account/' + (kind === 'a' ? 'avatar' : 'banner'), { remove: true }).then(function (r) {
+      A.api('/api/account/' + PIC_PATH[kind], { remove: true }).then(function (r) {
         if (r.status !== 200) return A.note(msg, A.errorText(r), false);
-        if (kind === 'a') me.avatar = null; else me.banner = null;
+        me[PIC_KEY[kind]] = null;
         drawImages(); A.note(msg, 'Removed.', true);
       });
     });
@@ -181,18 +227,19 @@
       if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type)) return A.note(msg, A.errorText({ data: { error: 'image_type' } }), false);
       A.note(msg, 'Getting it ready…');
       shrink(f, kind).then(function (dataUrl) {
-        return A.api('/api/account/' + (kind === 'a' ? 'avatar' : 'banner'), { image: dataUrl });
+        return A.api('/api/account/' + PIC_PATH[kind], { image: dataUrl });
       }).then(function (r) {
         if (r.status !== 200) return A.note(msg, A.errorText(r), false);
-        if (kind === 'a') me.avatar = r.data.url; else me.banner = r.data.url;
+        me[PIC_KEY[kind]] = r.data.url;
         drawImages(); A.note(msg, '✅ Saved.', true);
       }, function (e) {
-        if (e && e.animated) return A.note(msg, 'Animated ' + (kind === 'a' ? 'profile pictures can be up to 1.5 MB' : 'banners can be up to 1.9 MB') + '. Try a shorter or smaller one.', false);
+        if (e && e.animated) return A.note(msg, 'Animated ' + ({ a: 'profile pictures can be up to 1.5 MB', b: 'banners can be up to 1.9 MB', g: 'backgrounds can be up to 1.9 MB' })[kind] + '. Try a shorter or smaller one.', false);
         A.note(msg, 'That picture couldn’t be opened. Try another one.', false);
       });
     });
   }
-  var ANIM_MAX = { a: 1536 * 1024, b: 1900000 };
+  var ANIM_MAX = { a: 1536 * 1024, b: 1900000, g: 1900000 };
+  var PIC_PATH = { a: 'avatar', b: 'banner', g: 'background' }, PIC_KEY = { a: 'avatar', b: 'banner', g: 'background' };
   // Is this GIF, WebP or PNG animated? (More than one frame.)
   function isAnimated(f) {
     return f.arrayBuffer().then(function (buf) {
@@ -228,6 +275,15 @@
   }
   function still(f, kind) {
     return root.createImageBitmap(f).then(function (img) {
+      if (kind === 'g') {
+        var k = Math.min(1, 1920 / img.width, 1080 / img.height);
+        var cw = Math.max(1, Math.round(img.width * k)), ch = Math.max(1, Math.round(img.height * k));
+        var cv = doc.createElement('canvas'); cv.width = cw; cv.height = ch;
+        cv.getContext('2d').drawImage(img, 0, 0, cw, ch);
+        var o = cv.toDataURL('image/webp', 0.84);
+        if (o.indexOf('data:image/webp') !== 0) o = cv.toDataURL('image/jpeg', 0.86);
+        return o;
+      }
       var w = kind === 'a' ? 256 : 1200, h = kind === 'a' ? 256 : 400;
       var c = doc.createElement('canvas'); c.width = w; c.height = h;
       var ratio = w / h, sw = img.width, sh = img.height;
