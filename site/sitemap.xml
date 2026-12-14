@@ -20,8 +20,6 @@
 <url><loc>https://bevbotdiscord.com/features/verification</loc></url>
 <url><loc>https://bevbotdiscord.com/features/whitelist</loc></url>
 <url><loc>https://bevbotdiscord.com/features/global-blocklist</loc></url>
-<url><loc>https://bevbotdiscord.com/features/mod-logs</loc></url>
-<url><loc>https://bevbotdiscord.com/features/server-logs</loc></url>
 <url><loc>https://bevbotdiscord.com/features/nickname-filter</loc></url>
 <url><loc>https://bevbotdiscord.com/features/lockdown</loc></url>
 <url><loc>https://bevbotdiscord.com/features/backup</loc></url>
@@ -105,6 +103,11 @@
 <url><loc>https://bevbotdiscord.com/features/vc-names</loc></url>
 <url><loc>https://bevbotdiscord.com/features/auto-translate</loc></url>
 <url><loc>https://bevbotdiscord.com/features/price-watch</loc></url>
+<url><loc>https://bevbotdiscord.com/features/chat-streaks</loc></url>
+<url><loc>https://bevbotdiscord.com/features/game-stats</loc></url>
+<url><loc>https://bevbotdiscord.com/features/mod-panel</loc></url>
+<url><loc>https://bevbotdiscord.com/features/github-alerts</loc></url>
+<url><loc>https://bevbotdiscord.com/features/log-channels</loc></url>
 <url><loc>https://bevbotdiscord.com/features/members</loc></url>
 <url><loc>https://bevbotdiscord.com/features/scan</loc></url>
 <url><loc>https://bevbotdiscord.com/features/emoji</loc></url>

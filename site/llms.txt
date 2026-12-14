@@ -109,14 +109,6 @@ Good fit for: anyone looking for a free all-in-one Discord bot, an alternative t
 - Shared Raider Blocklist (also called: global ban list, shared ban list, known raiders): Servers that turn this on share bans for raiding, spam and scams. When someone on the shared list joins, BEV warns your staff or acts on it. Page: https://bevbotdiscord.com/features/global-blocklist
   - Setting: Share my server's bans. Bans with 'raid', 'spam' or 'scam' in the reason are shared
   - Setting: When a listed account joins. Choices: Warn the staff, Kick them, Ban them.
-- Moderation Logs (also called: mod log, moderation log, audit log channel, case log): A private channel where BEV reports everything it does, so staff can always see what happened and why. Page: https://bevbotdiscord.com/features/mod-logs
-  - Setting: Log channel.
-  - Setting: Category for the channel BEV makes. If BEV makes this feature's channel (when none is picked), it goes in this category. Leave it empty for the top of the server.
-- Full Server Logs (also called: logging, message logs, edit and delete logs, join and leave logs, voice logs, audit logs): Logs deleted and edited messages, joins and leaves, role and nickname changes, voice moves, channel changes and bans. Page: https://bevbotdiscord.com/features/server-logs
-  - Setting: Log channel.
-  - Setting: Category for the channel BEV makes. If BEV makes this feature's channel (when none is picked), it goes in this category. Leave it empty for the top of the server.
-  - Setting: What to log. Choices: Message edits and deletes, Joins and leaves, Role changes, Nickname changes, Voice joins, leaves and moves, Channel changes, Bans and unbans.
-  - Setting: Channels to ignore.
 - Nickname Clean-up (also called: nickname moderation, dehoist, name filter, hoisting): Fixes names that use symbols to jump to the top of the member list, names with blocked words, and names nobody can read or type. Page: https://bevbotdiscord.com/features/nickname-filter
   - Setting: Fix names starting with symbols.
   - Setting: Fix names with blocked words.
@@ -176,7 +168,7 @@ Good fit for: anyone looking for a free all-in-one Discord bot, an alternative t
   - Setting: Roles to give when released. Optional, for example Member or Reformed
   - Setting: Reset their level and XP when jailed. They go back to level 0 with no XP, and lose their level reward roles. The reflection message tells them
   - Setting: Let people in jail ask to be freed. Their first message in the jail channel is deleted and sent to Requests to be freed on this card for staff to approve or deny. Anything else they send there is deleted
-  - Setting: Tell staff about new requests in. Optional. BEV posts each new request here with a link to review it. Empty: it goes in the Moderation Logs
+  - Setting: Tell staff about new requests in. Optional. BEV posts each new request here with a link to review it. Empty: it goes in the BEV moderation log (Logs).
   - Setting: Roles to ping for new requests. Optional, for example Moderators and Admins. All of them are pinged with each new request
   - Setting: Reflection message. Posted in the jail channel with the button on this card. Use {server} for the server's name
 - Reports (also called: report, report a member, user reports): Members report a person with /report, or a message by right-clicking it. Staff get the report with buttons to deal with it. Page: https://bevbotdiscord.com/features/reports
@@ -524,6 +516,22 @@ Good fit for: anyone looking for a free all-in-one Discord bot, an alternative t
   - Setting: Items each person can track.
   - Setting: Who can use it. Leave empty to let everyone use it.
   - Setting: Also post price drops in (optional). Price drops always go to the person's DMs. Pick a channel to post them there too.
+- Chat Streaks: Members build a 🔥 streak for every day in a row they chat (days count in UTC). Streaks show on the rank card, /profile and Wrapped, and BEV celebrates milestones like 3, 7, 30 and 100 days. Page: https://bevbotdiscord.com/features/chat-streaks
+  - Setting: On milestone days. Choices: React to their message with 🔥, React and post a short message, Do nothing.
+- Game Stats: Members look up stats and ranks with /stats: Fortnite, Valorant, League of Legends, TFT, CS2 (FACEIT), Overwatch 2, Apex, Dota 2, PUBG, Marvel Rivals, Minecraft (Hypixel), Clash Royale, Clash of Clans, Brawl Stars, osu!, Chess.com, Lichess and Steam. They link their accounts once, compare on a server leaderboard, and rank-ups can be posted. Pick which games are allowed here. Page: https://bevbotdiscord.com/features/game-stats
+  - Setting: Games members can use with /stats. Untick a game to hide it from /stats in this server. Choices: 🪂 Fortnite, 🎯 Valorant, ⚔️ League of Legends, ♟️ Teamfight Tactics, 🔫 Counter-Strike 2 (FACEIT), 🛡️ Overwatch 2, 🔺 Apex Legends, 🧙 Dota 2, 🪖 PUBG: Battlegrounds, 🦸 Marvel Rivals, ⛏️ Minecraft (Hypixel), 👑 Clash Royale, 🏰 Clash of Clans, ⭐ Brawl Stars, 🎵 osu!, ♞ Chess.com, ♘ Lichess, 🎮 Steam, 🚗 Rocket League.
+  - Setting: Post rank-ups in. Optional. When a member's linked account ranks up in an allowed game, BEV posts it here.
+- Moderation Panel (/mod): Switch on to put BEV's moderation commands (/kick, /ban, /unban, /timeout, /warn, /warnings, /clear, /channel, /lockdown, /jail, /bancamp) into one /mod panel. Switched off, they stay separate commands. Each action still needs its own permission. Page: https://bevbotdiscord.com/features/mod-panel
+- GitHub Alerts: Posts when a GitHub repository or account adds or updates something: new commits, releases, new repositories and pull requests. Pick a channel and the roles to ping for each one. Checks every 5 minutes. Page: https://bevbotdiscord.com/features/github-alerts
+  - Setting: Repositories and accounts. Each has: Repo or account (owner/repo, a username, or a GitHub link), What to post, Post in, Roles to ping.
+- Logs: Logs almost everything that happens: messages, members, roles, channels, the server's settings, voice, invites, webhooks, AutoMod, and everything BEV and the dashboard do. Pick what to log, then send each log to its own channel (BEV can make them for you) or everything to one. Moderation Logs and Full Server Logs are part of this now. Page: https://bevbotdiscord.com/features/log-channels
+  - Setting: What to log. Choices: 🗑️ Deleted messages, ✏️ Edited messages, 🧹 Bulk deletes (purges), 📌 Messages pinned and unpinned, 👍 Reactions added and removed, 📥 Joins (with who invited them), 📤 Leaves, 🎭 Roles given and taken from members, 🏷️ Nickname changes, 🖼️ Username and avatar changes, ⏳ Timeouts given and removed, 🔨 Bans and unbans, 👢 Kicks and prunes, 💎 Server boosts, 📁 Channels made, changed and deleted, 🧵 Threads made, changed and deleted, 🎨 Roles made, changed and deleted, ⚙️ Server settings changed, 😀 Emojis and stickers, 🔗 Invites made and deleted, 🪝 Webhooks made, changed and deleted, 🤖 Bots and integrations added or removed, 📅 Scheduled events, 🛡️ Discord AutoMod actions, 🔊 Voice joins, leaves and moves, 🎙️ Server mutes, deafens, streams and stages, ⌨️ BEV commands used, 🚨 BEV moderation (warns, filters, jail, raids…), 🆙 Level-ups, ⭐ XP and levels changed by staff or resets, 🪙 Coins changed (staff, robberies, resets, lotteries), 🎒 Items given, taken, used and claimed, 🛒 Shop purchases, 💾 Member backups and rewinds, 🎫 Tickets, modmail and ban appeals, 🎟️ Raffles, lotteries and brackets, 🖥️ Dashboard changes (settings, features, buttons), 🔑 Dashboard Access changes, 🧩 Everything else BEV does.
+  - Setting: Where logs go. Choices: Each log in its own channel, Everything in one channel.
+  - Setting: Channel for every log.
+  - Setting: Each log's channel. Press Make the channels and BEV makes a private channel for every ticked log that doesn't have one, named with its emoji then its name. You can also pick any channel for a log yourself. Each has: Log, Channel.
+  - Setting: Category for the channels BEV makes. Leave it empty and BEV makes a 📋bev-logs category for them.
+  - Setting: Channels to ignore. Messages, reactions and threads in these channels aren't logged.
+  - Setting: Skip messages from bots.
 
 ## Dashboard tools
 
