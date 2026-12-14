@@ -7,6 +7,18 @@
  */
 window.BEV_UPDATES = [
   {
+    id: '5.9',
+    date: '14 December 2026',
+    changes: [
+      { title: 'Logs',
+        text: 'Moderation Logs and Full Server Logs are now part of the Logs feature, so everything is logged in one place and nothing is posted twice. If your server used them, BEV moved them over for you: the same things are logged in the same channels.' },
+      { title: 'Badges',
+        text: 'Profiles now have badges, like Discord\'s: for how long you\'ve had your account, the servers you own, your sign-in security and your profile, plus special ones the BEV team gives out. See them all, and how to get them, on Your account.' },
+      { title: 'New-look profiles',
+        text: 'Profiles have a new design, and you can add a background (animated ones too) that fills the page behind your profile card, with blur and darkness settings.' },
+    ],
+  },
+  {
     id: '5.8',
     date: '13 December 2026',
     changes: [

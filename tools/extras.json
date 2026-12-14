@@ -616,6 +616,21 @@
   "panel": "\n<p class=\"lab\">A free BEV dashboard feature</p>\n<p>Switch it on and set it up on the <a class=\"inl\" href=\"/dashboard\">BEV dashboard</a>. Everything below can be changed there, with a preview before anything is posted.</p>\n<p><button type=\"button\" class=\"act save pvbtn fpv\" data-preview=\"lockdown\" data-name=\"Server Lockdown\" aria-haspopup=\"dialog\">👀 See what it posts</button></p>\n",
   "preview": true
  },
+ "log_channels": {
+  "aliases": [
+   "logging",
+   "mod log",
+   "moderation log",
+   "server logs",
+   "audit log channel",
+   "case log",
+   "message logs",
+   "edit and delete logs",
+   "join and leave logs",
+   "voice logs",
+   "audit logs"
+  ]
+ },
  "members": {
   "aliases": [],
   "preview": false
@@ -631,17 +646,6 @@
   "commands": "<section class=\"sec\"><h2 class=\"disp\">Commands</h2><ul class=\"setlist\"><li><code>/game</code>: Play tic-tac-toe, Connect Four, hangman, a word game, duels or trivia.<ul class=\"subf\"><li>Tictactoe button: Play tic-tac-toe against another member, or against BEV if you leave the opponent empty.</li><li>Connect4 button: Play Connect Four against another member, or against BEV if you leave the opponent empty.</li><li>Duel button: Challenge a member (or BEV) to a turn-based duel, with an optional coin bet.</li><li>Hangman button: Guess the hidden word one letter at a time before the drawing is finished.</li><li>Wordle button: Guess the secret five-letter word in six tries, with green and yellow hints.</li><li>Trivia button: Post a trivia question for everyone. The first right answer wins coins.</li></ul></li></ul></section>",
   "panel": "\n<p class=\"lab\">A free BEV dashboard feature</p>\n<p>Switch it on and set it up on the <a class=\"inl\" href=\"/dashboard\">BEV dashboard</a>. Everything below can be changed there, with a preview before anything is posted.</p>\n\n",
   "preview": false
- },
- "mod_logs": {
-  "aliases": [
-   "mod log",
-   "moderation log",
-   "audit log channel",
-   "case log"
-  ],
-  "commands": "",
-  "panel": "\n<p class=\"lab\">A free BEV dashboard feature</p>\n<p>Switch it on and set it up on the <a class=\"inl\" href=\"/dashboard\">BEV dashboard</a>. Everything below can be changed there, with a preview before anything is posted.</p>\n<p><button type=\"button\" class=\"act save pvbtn fpv\" data-preview=\"mod_logs\" data-name=\"Moderation Logs\" aria-haspopup=\"dialog\">👀 See what it posts</button></p>\n",
-  "preview": true
  },
  "modmail": {
   "aliases": [
@@ -853,19 +857,6 @@
    "security log",
    "admin abuse alerts",
    "BEV Shield"
-  ],
-  "commands": "",
-  "panel": "\n<p class=\"lab\">A free BEV dashboard feature</p>\n<p>Switch it on and set it up on the <a class=\"inl\" href=\"/dashboard\">BEV dashboard</a>. Everything below can be changed there, with a preview before anything is posted.</p>\n\n",
-  "preview": false
- },
- "server_logs": {
-  "aliases": [
-   "logging",
-   "message logs",
-   "edit and delete logs",
-   "join and leave logs",
-   "voice logs",
-   "audit logs"
   ],
   "commands": "",
   "panel": "\n<p class=\"lab\">A free BEV dashboard feature</p>\n<p>Switch it on and set it up on the <a class=\"inl\" href=\"/dashboard\">BEV dashboard</a>. Everything below can be changed there, with a preview before anything is posted.</p>\n\n",

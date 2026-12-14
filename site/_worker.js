@@ -178,6 +178,9 @@ function json(data, status = 200, cookies = []) {
   return new Response(JSON.stringify(data), { status, headers: h });
 }
 
+// Moderation Logs and Full Server Logs became part of Logs (bot 5.9).
+const MOVED_PAGES = { '/features/mod-logs': '/features/log-channels', '/features/server-logs': '/features/log-channels' };
+
 function redirect(location, cookies = []) {
   const h = new Headers({ location, 'cache-control': 'no-store' });
   cookies.forEach((c) => h.append('set-cookie', c));
@@ -1072,7 +1075,7 @@ ${refresh ? `<meta http-equiv="refresh" content="${refresh}">\n` : ''}<meta name
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="/styles.css?v=66a0b3e5d7">
+<link rel="stylesheet" href="/styles.css?v=31b2462756">
 </head>
 <body class="notice">
 <div class="hero">
@@ -4178,6 +4181,9 @@ export default {
       if (path === '/auth/logout' && request.method === 'POST') return withSecurity(await logout(request, env, c, url, secure));
       if (path.startsWith('/img/') && request.method === 'GET') return (await imageRoute(env, url)) || withSecurity(new Response('Not found', { status: 404 }));
       if (path === '/llms.txt' && (request.method === 'GET' || request.method === 'HEAD')) return withSecurity(await llmsTxt(request, env, c));
+      // Features merged into others: their old pages point to the new one, so old links still work.
+      const moved = MOVED_PAGES[path.replace(/\.html$/, '')];
+      if (moved && (request.method === 'GET' || request.method === 'HEAD')) return withSecurity(new Response(null, { status: 301, headers: { location: moved } }));
       if (STATIC_FILE.test(path)) return env.ASSETS.fetch(request);
 
       // The app checks its license even while the website is in maintenance.
