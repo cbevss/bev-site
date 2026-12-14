@@ -2603,6 +2603,8 @@ const RESERVED_NAMES = new Set(['admin', 'administrator', 'bevbot', 'bev_bot', '
   'moderator', 'official', 'owner', 'api', 'login', 'signup', 'signin', 'logout', 'account', 'accounts', 'settings', 'dashboard', 'discord',
   'everyone', 'here', 'null', 'undefined', 'me', 'you', 'user', 'users', 'profile', 'security', 'team', 'bevteam', 'premium', 'billing']);
 const PROFILE_THEMES = ['midnight', 'aurora', 'ember', 'forest', 'ocean', 'rose', 'gold', 'mono'];
+const PROFILE_BG_BLUR = ['none', 'soft', 'strong'];
+const PROFILE_BG_POS = ['top', 'center', 'bottom'];
 const PROFILE_LINKS_MAX = 6;
 // Still pictures are shrunk in the browser first; animated ones (GIF, animated WebP, APNG) are kept as they
 // are so they stay animated, so they can be bigger. D1 keeps up to 2,000,000 bytes in one row.
@@ -2638,7 +2640,7 @@ async function accountDb(env) {
       db.prepare('CREATE INDEX IF NOT EXISTS account_events_account ON account_events (account_id, at)'),
       db.prepare('CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, n INTEGER NOT NULL, reset INTEGER NOT NULL)'),
     ]);
-    for (const col of ['granted TEXT', 'ban_until INTEGER', 'ban_reason TEXT', 'banned_at INTEGER', 'banned_by TEXT']) {
+    for (const col of ['bg_v INTEGER NOT NULL DEFAULT 0', 'granted TEXT', 'ban_until INTEGER', 'ban_reason TEXT', 'banned_at INTEGER', 'banned_by TEXT']) {
       try { await db.prepare('ALTER TABLE accounts ADD COLUMN ' + col).run(); } catch { /* already there */ }
     }
     accountSchemaReady = true;
@@ -3134,8 +3136,10 @@ async function legacySession(env, c, account) {
 
 /* ---------- what the pages get ---------- */
 
+// Account pictures: a = profile picture, b = banner, g = profile background (shown behind the profile card).
+const IMAGE_COLS = { a: 'avatar_v', b: 'banner_v', g: 'bg_v' };
 const imageUrl = (kind, account) => {
-  const v = kind === 'a' ? account.avatar_v : account.banner_v;
+  const v = account[IMAGE_COLS[kind]];
   return v ? `/img/${kind}/${account.id}?v=${v}` : null;
 };
 
@@ -3166,6 +3170,10 @@ function profileOf(account) {
     tags: (Array.isArray(p.tags) ? p.tags : []).slice(0, 8).map((t) => str(t, 24)).filter(Boolean),
     featured: ID_RE.test(String(p.featured || '')) ? String(p.featured) : null,
     tz: str(p.tz, 64),
+    // The background behind the profile card: how blurred and how dark (so the card stays readable).
+    bg: { blur: PROFILE_BG_BLUR.includes(p.bg && p.bg.blur) ? p.bg.blur : 'none',
+      dim: Number.isInteger(p.bg && p.bg.dim) ? Math.min(80, Math.max(0, p.bg.dim)) : 35,
+      pos: PROFILE_BG_POS.includes(p.bg && p.bg.pos) ? p.bg.pos : 'center' },
     hidden_servers: (Array.isArray(p.hidden_servers) ? p.hidden_servers : []).map(String).filter((id) => ID_RE.test(id)).slice(0, 200),
     show: {
       joined: show.joined !== false, servers: show.servers !== false, discord: show.discord !== false, badges: show.badges !== false,
@@ -3347,7 +3355,7 @@ async function accountSelf(env, c, account, request) {
     account: {
       id: account.id, username: account.username, display_name: account.display_name, email: account.email, email_verified: !!account.email_verified,
       created: account.created, lang: account.lang || null, public: !!account.public, profile: profileOf(account),
-      avatar: imageUrl('a', account), avatar_fallback: fallbackPicture(account), banner: imageUrl('b', account), views: account.views || 0,
+      avatar: imageUrl('a', account), avatar_fallback: fallbackPicture(account), banner: imageUrl('b', account), background: imageUrl('g', account), views: account.views || 0,
       username_next: (account.username_at || 0) + USERNAME_EVERY, has_password: !!account.pw, login_alerts: !!account.login_alerts,
       two_factor: { totp: !!account.totp, email: !!account.email_2fa, recovery_left: account.totp ? JSON.parse(account.recovery || '[]').length : 0 },
       passkeys: (keys.results || []).map((k) => ({ id: k.id, name: k.name || 'Passkey', created: k.created, last_used: k.last_used || null })),
@@ -3368,13 +3376,13 @@ async function accountSelf(env, c, account, request) {
 async function profilePublic(env, c, account, viewer) {
   const self = !!viewer && viewer.id === account.id;
   const base = { username: account.username, display_name: account.display_name, avatar: imageUrl('a', account), self };
-  if (!account.public && !self) return { ...base, private: true };
   const p = profileOf(account);
+  if (!account.public && !self) return { ...base, private: true, theme: p.theme, accent: p.accent };
   const servers = p.show.servers ? await ownedServers(c, account) : [];
   let discordUser = null;
   try { discordUser = account.discord ? JSON.parse(account.discord) : null; } catch { discordUser = null; }
   return {
-    ...base, private: false, public: !!account.public, banner: imageUrl('b', account), created: p.show.joined ? account.created : null,
+    ...base, private: false, public: !!account.public, banner: imageUrl('b', account), background: imageUrl('g', account), bg: p.bg, created: p.show.joined ? account.created : null,
     bio: p.bio, pronouns: p.pronouns, location: p.location, status: p.status, accent: p.accent, theme: p.theme, links: p.links, tags: p.tags,
     tz: p.show.localtime ? p.tz : null, views: p.show.views ? account.views || 0 : null,
     badges: p.show.badges ? badgesOf(badgeCatalog(account, c, p.show.servers ? servers : await ownedServers(c, account), await badgeFacts(account))) : [],
@@ -3400,13 +3408,13 @@ async function saveImage(db, account, kind, bytes) {
   if (!type) return 'image_type';
   if (bytes.length > (kind === 'a' ? AVATAR_MAX : BANNER_MAX)) return 'image_big';
   await db.prepare('INSERT OR REPLACE INTO account_images (key, type, data, updated) VALUES (?, ?, ?, ?)').bind(`${kind}:${account.id}`, type, bytes, Date.now()).run();
-  const col = kind === 'a' ? 'avatar_v' : 'banner_v';
+  const col = IMAGE_COLS[kind];
   await db.prepare(`UPDATE accounts SET ${col} = ${col} + 1 WHERE id = ?`).bind(account.id).run();
   return null;
 }
 
 async function imageRoute(env, url) {
-  const m = /^\/img\/([ab])\/([A-Za-z0-9_-]{8,64})$/.exec(url.pathname);
+  const m = /^\/img\/([abg])\/([A-Za-z0-9_-]{8,64})$/.exec(url.pathname);
   if (!m) return null;
   const db = await accountDb(env);
   if (!db) return new Response('Not found', { status: 404 });
@@ -3518,7 +3526,7 @@ async function accountApi(request, env, c, url, secure, s, ctx) {
   const me = s.account;
   if (!ACCOUNT_PUBLIC.has(path) && !me) return json({ error: 'signed_out' }, 401);
   if (ACCOUNT_SUDO.has(path) && !((me.sudo_until || 0) > Date.now())) return json({ error: 'confirm_needed' }, 403);
-  const body = post ? (await readJson(request, path === '/api/account/avatar' || path === '/api/account/banner' ? 2600 * 1024 : 16 * 1024)) || {} : {};
+  const body = post ? (await readJson(request, path === '/api/account/avatar' || path === '/api/account/banner' || path === '/api/account/background' ? 2600 * 1024 : 16 * 1024)) || {} : {};
   const ip = clientIp(request);
 
   /* ----- public ----- */
@@ -3757,6 +3765,11 @@ async function accountApi(request, env, c, url, secure, s, ctx) {
       if ('accent' in pr && /^#[0-9a-f]{6}$/i.test(String(pr.accent || ''))) p.accent = String(pr.accent).toLowerCase();
       if ('theme' in pr && PROFILE_THEMES.includes(pr.theme)) p.theme = pr.theme;
       if ('tz' in pr) p.tz = cleanText(pr.tz, 64);
+      if ('bg' in pr && pr.bg && typeof pr.bg === 'object') {
+        if (PROFILE_BG_BLUR.includes(pr.bg.blur)) p.bg.blur = pr.bg.blur;
+        if (Number.isFinite(Number(pr.bg.dim))) p.bg.dim = Math.min(80, Math.max(0, Math.round(Number(pr.bg.dim))));
+        if (PROFILE_BG_POS.includes(pr.bg.pos)) p.bg.pos = pr.bg.pos;
+      }
       if ('links' in pr) {
         const links = (Array.isArray(pr.links) ? pr.links : []).slice(0, PROFILE_LINKS_MAX).map((l) => ({ label: cleanText(l && l.label, 30), url: cleanText(l && l.url, 200) }));
         if (links.some((l) => !/^https:\/\/[^\s<>"]+\.[^\s<>"]+$/i.test(l.url))) return json({ error: 'link_format' }, 400);
@@ -3902,12 +3915,12 @@ async function accountApi(request, env, c, url, secure, s, ctx) {
     await logEvent(db, me.id, 'signed_out_device', body.id === 'others' ? 'every other device' : null, request);
     return json({ ok: true, signed_out_here: body.id === me.sid }, 200, body.id === me.sid ? clearSessionCookies(secure) : []);
   }
-  if ((path === '/api/account/avatar' || path === '/api/account/banner') && post) {
-    const kind = path.endsWith('avatar') ? 'a' : 'b';
+  if ((path === '/api/account/avatar' || path === '/api/account/banner' || path === '/api/account/background') && post) {
+    const kind = path.endsWith('avatar') ? 'a' : path.endsWith('banner') ? 'b' : 'g';
     if (await limited(db, `img:${me.id}`, 20, 3600)) return json({ error: 'slow_down' }, 429);
     if (body.remove) {
       await db.prepare('DELETE FROM account_images WHERE key = ?').bind(`${kind}:${me.id}`).run();
-      await db.prepare(`UPDATE accounts SET ${kind === 'a' ? 'avatar_v' : 'banner_v'} = 0 WHERE id = ?`).bind(me.id).run();
+      await db.prepare(`UPDATE accounts SET ${IMAGE_COLS[kind]} = 0 WHERE id = ?`).bind(me.id).run();
       return json({ ok: true, url: null });
     }
     let bytes = null;
@@ -3973,7 +3986,7 @@ async function accountApi(request, env, c, url, secure, s, ctx) {
       db.prepare('DELETE FROM account_sessions WHERE account_id = ?').bind(me.id),
       db.prepare('DELETE FROM account_tokens WHERE account_id = ?').bind(me.id),
       db.prepare('DELETE FROM account_events WHERE account_id = ?').bind(me.id),
-      db.prepare('DELETE FROM account_images WHERE key IN (?, ?)').bind('a:' + me.id, 'b:' + me.id),
+      db.prepare('DELETE FROM account_images WHERE key IN (?, ?, ?)').bind('a:' + me.id, 'b:' + me.id, 'g:' + me.id),
       db.prepare('DELETE FROM accounts WHERE id = ?').bind(me.id),
     ]);
     if (old.discord_id) viewCache.delete(String(old.discord_id));
@@ -4067,7 +4080,7 @@ async function accountsByDiscord(env, ids) {
   return out;
 }
 
-const ADMIN_ACCOUNT_ACTIONS = ['disable', 'enable', 'signout', 'clear_profile', 'clear_avatar', 'clear_banner', 'grant_badge', 'revoke_badge', 'ban', 'unban'];
+const ADMIN_ACCOUNT_ACTIONS = ['disable', 'enable', 'signout', 'clear_profile', 'clear_avatar', 'clear_banner', 'clear_background', 'grant_badge', 'revoke_badge', 'ban', 'unban'];
 // Ban lengths an admin can pick, in days (0 = for good).
 const BAN_DAYS = [1, 3, 7, 30, 90, 365, 0];
 const BAN_FOREVER = 253402300799000;   // the last moment of the year 9999
@@ -4141,10 +4154,10 @@ async function adminAccounts(request, env, c, url, s) {
   } else if (action === 'enable') await db.prepare('UPDATE accounts SET disabled = 0 WHERE id = ?').bind(target.id).run();
   else if (action === 'signout') await db.prepare('DELETE FROM account_sessions WHERE account_id = ?').bind(target.id).run();
   else if (action === 'clear_profile') await db.prepare("UPDATE accounts SET profile = '{}', display_name = username WHERE id = ?").bind(target.id).run();
-  else if (action === 'clear_avatar' || action === 'clear_banner') {
-    const k = action === 'clear_avatar' ? 'a' : 'b';
+  else if (action === 'clear_avatar' || action === 'clear_banner' || action === 'clear_background') {
+    const k = action === 'clear_avatar' ? 'a' : action === 'clear_banner' ? 'b' : 'g';
     await db.prepare('DELETE FROM account_images WHERE key = ?').bind(`${k}:${target.id}`).run();
-    await db.prepare(`UPDATE accounts SET ${k === 'a' ? 'avatar_v' : 'banner_v'} = 0 WHERE id = ?`).bind(target.id).run();
+    await db.prepare(`UPDATE accounts SET ${IMAGE_COLS[k]} = 0 WHERE id = ?`).bind(target.id).run();
   }
   await logEvent(db, target.id, 'admin_' + action, `by a site admin (${s.session.user.name})`, null);
   return json({ ok: true });

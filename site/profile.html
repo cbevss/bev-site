@@ -21,9 +21,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
-<link rel="stylesheet" href="/styles.css?v=c480a3cd78">
+<link rel="stylesheet" href="/styles.css?v=ca058dccd6">
 </head>
 <body class="suggest pfpg" data-page="profile">
+<div class="pfbg" id="pfbg" aria-hidden="true"><div class="pfbgimg" id="pfbgimg"></div><div class="pfbgshade" id="pfbgshade"></div></div>
 <a class="skip" href="#main">Skip to content</a>
 
 <div class="hero">
@@ -49,25 +50,32 @@
 <main id="main" class="wrap sec pfmain">
 <p class="fnote" id="pfload">Loading…</p>
 <div class="panel" id="pfnone" hidden><h2 class="disp">No one's here</h2><p>There's no BEV account called <b id="pfnonename" class="notr"></b>. Usernames can change, so they may have a new one.</p><a class="act save" href="/discover">Find a server</a></div>
-<article id="pf" hidden>
+<article id="pf" class="pfwrap" hidden>
 <div class="pfcard" id="pfcard">
 <div class="pfbanner" id="pfbanner"></div>
-<div class="pftop"><span class="pfav" id="pfav"></span>
-<div class="pfwho"><h1 class="disp notr" id="pfname"></h1><p class="pfuser mono notr" id="pfuser"></p></div>
-<a class="mini" id="pfedit" href="/account#profile" hidden>✏️ Edit profile</a></div>
+<div class="pftop">
+<div class="pfavwrap"><span class="pfav" id="pfav"></span></div>
+<div class="pfwho"><h1 class="disp notr" id="pfname"></h1>
+<p class="pfuser"><span class="mono notr" id="pfuser"></span><span class="pfpron notr" id="pfpron" hidden></span></p></div>
+<div class="pfacts"><button class="mini" id="pfshare" type="button">🔗 Share</button><a class="mini" id="pfedit" href="/account#profile" hidden>✏️ Edit profile</a></div>
+</div>
 <p class="pfstatus notr" id="pfstatus" hidden></p>
-<p class="fnote" id="pfselfprivate" hidden>🔒 Your profile is private: only you see all of this. Everyone else sees your name and picture.</p>
-<div class="panel" id="pfprivate" hidden><p>🔒 This profile is private.</p></div>
-<div id="pfmore">
-<div class="pfbadges" id="pfbadges"></div>
-<div class="pfbits" id="pfbits"></div>
-<p class="pfbio notr" id="pfbio" hidden></p>
-<div class="pftags" id="pftags"></div>
-<div id="pflinkswrap" hidden><div class="pflinks" id="pflinks"></div></div>
+<div class="pftray" id="pftray" hidden><div class="pfbadges" id="pfbadges" role="list" aria-label="Badges"></div></div>
+<p class="pfnote" id="pfselfprivate" hidden>🔒 Your profile is private: only you see all of this. Everyone else sees your name and picture.</p>
+<div class="pfprivate" id="pfprivate" hidden><span aria-hidden="true">🔒</span><p><b>This profile is private.</b><br>Only its owner can see the rest.</p></div>
 </div>
+<div class="pfgrid" id="pfmore">
+<div class="pfcol">
+<section class="pfbox" id="pfabout" hidden><h2 class="pfh">About me</h2><p class="pfbio notr" id="pfbio" hidden></p><div class="pftags" id="pftags"></div></section>
+<section class="pfbox" id="pflinkswrap" hidden><h2 class="pfh">Links</h2><div class="pflinks" id="pflinks"></div></section>
+<section class="pfbox" id="pffeat" hidden></section>
+<section class="pfbox" id="pfserverswrap" hidden><h2 class="pfh">Servers <span class="pfcount" id="pfservcount"></span></h2><ol class="pfservers" id="pfservers"></ol></section>
 </div>
-<section id="pffeat" class="pfsec" hidden></section>
-<section id="pfserverswrap" class="pfsec" hidden><h2 class="disp pfh">🏠 Servers <span id="pfservcount"></span></h2><ol class="pfservers" id="pfservers"></ol></section>
+<aside class="pfcol pfside">
+<section class="pfbox" id="pfstatsbox" hidden><h2 class="pfh">At a glance</h2><dl class="pfstats" id="pfstats"></dl></section>
+<section class="pfbox" id="pfbitsbox" hidden><h2 class="pfh">Details</h2><ul class="pfbits" id="pfbits"></ul></section>
+</aside>
+</div>
 </article>
 </main>
 
@@ -82,7 +90,7 @@
 <script src="/nav.js?v=8ba074b691" defer></script>
 <script src="/supportchat.js?v=a2936a4c47" defer></script>
 
-<script src="/acct.js?v=8840169fbd" defer></script>
-<script src="/profile.js?v=01c789b409" defer></script>
+<script src="/acct.js?v=894f10dd75" defer></script>
+<script src="/profile.js?v=a53d06b8a6" defer></script>
 </body>
 </html>
