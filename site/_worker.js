@@ -3320,28 +3320,34 @@ async function botServers(c) {
   const res = await bot(c, '/api/admin-servers?user=0', { timeout: 15000 });
   if (res.status !== 200 || !res.data || !Array.isArray(res.data.servers)) return botServerCache.map || new Map();
   const map = new Map(res.data.servers.map((s) => [String(s.id), { id: String(s.id), name: str(s.name, 100), members: Number(s.members) || 0,
-    icon: /^https:\/\/cdn\.discordapp\.com\//.test(str(s.icon, 300)) ? str(s.icon, 300) : null }]));
+    icon: /^https:\/\/cdn\.discordapp\.com\//.test(str(s.icon, 300)) ? str(s.icon, 300) : null,
+    owner_id: ID_RE.test(String(s.owner_id || '')) ? String(s.owner_id) : null }]));
   botServerCache = { at: Date.now(), map };
   return map;
 }
 
 // The servers this account's Discord owns and BEV is in, most members first. `all` includes ones they hid.
+// Worked out live from the bot (each server's owner), so they show as soon as Discord is linked, with no need to open
+// My servers. If the bot can't be reached, the list saved last time My servers was opened is used instead.
 async function ownedServers(c, account, all = false) {
-  let owned = [];
-  try { owned = JSON.parse(account.servers || '[]') || []; } catch { owned = []; }
-  if (!owned.length) return [];
+  const did = String(account.discord_id || '');
+  if (!ID_RE.test(did)) return [];
   const p = profileOf(account);
   const live = await botServers(c);
+  let list = [...live.values()].filter((b) => b.owner_id === did);
+  if (!live.size) {
+    let saved = [];
+    try { saved = JSON.parse(account.servers || '[]') || []; } catch { saved = []; }
+    list = saved.filter((o) => o && ID_RE.test(String(o.id))).map((o) => ({ id: String(o.id), name: str(o.name, 100), icon: null, members: 0 }));
+  }
+  if (!list.length) return [];
   let invites = new Map();
   try {
     const dir = await directoryList(c);
     invites = new Map(dir.map((s) => [s.id, s.invite]));
   } catch { invites = new Map(); }
-  return owned.map((o) => {
-    const b = live.get(String(o.id));
-    if (!b) return null;
-    return { id: b.id, name: b.name || str(o.name, 100), icon: b.icon, members: b.members, invite: invites.get(b.id) || null, hidden: p.hidden_servers.includes(b.id) };
-  }).filter(Boolean).filter((s) => all || !s.hidden).sort((a, b) => b.members - a.members);
+  return list.map((b) => ({ id: b.id, name: b.name, icon: b.icon, members: b.members, invite: invites.get(b.id) || null, hidden: p.hidden_servers.includes(b.id) }))
+    .filter((s) => all || !s.hidden).sort((a, b) => b.members - a.members);
 }
 
 async function accountSelf(env, c, account, request) {
