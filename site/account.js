@@ -567,7 +567,14 @@
   /* ---------- servers on the profile ---------- */
   function drawServers() {
     var list = $('vservers'); list.replaceChildren();
-    $('vempty').hidden = servers.length > 0;
+    var empty = $('vempty');
+    empty.hidden = servers.length > 0;
+    empty.replaceChildren();
+    if (!servers.length) {
+      var a = el('a', 'inl', me.discord ? 'Add BEV to a server' : 'Link your Discord account');
+      a.href = me.discord ? '/servers.html' : '#connections';
+      empty.append(me.discord ? 'BEV isn’t in any server you own yet. ' : 'Your servers show up here once Discord is linked. ', a, '.');
+    }
     servers.forEach(function (s) {
       var li = el('li', 'acitem');
       li.append(avatarNode(s.icon, s.name, 'av'));
