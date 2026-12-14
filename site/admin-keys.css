@@ -1,4 +1,4 @@
-/* The Breach Plus keys page. Everything else comes from styles.css. */
+/* The keys page. Everything else comes from styles.css. */
 .lk{display:flex;flex-direction:column;gap:20px}
 .lk [hidden]{display:none!important}
 .lk .bar{margin:0}
