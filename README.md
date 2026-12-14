@@ -1,6 +1,6 @@
 # bevbotdiscord.com
 
-The BEV website, published by Cloudflare Pages straight from this repository. 
+The BEV website, published by Cloudflare Pages straight from this repository.
 
 - **`site/`** is the whole website, exactly as it goes live: the pages, styles, scripts and `_worker.js` (the site's backend).
 - Every change pushed to `main` goes live automatically. Cloudflare's build settings: no framework, no build command, **build output directory `site`**.
