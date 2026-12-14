@@ -1,15 +1,13 @@
-/* Breach Plus keys: payments to check, the keys, who may manage them, and a log of who did what.
- * Everything comes from this site's own backend (/api/licenses). The bot decides who may see or do anything, by their
+/* Keys: payments to check, the keys, who may see this, and a log of who did what.
+ * Everything comes from this site's own backend (/api/admin/keys). The bot decides who may see or do anything, by their
  * Discord ID, so this page only hides what wouldn't work anyway. Full keys never reach the website: BEV DMs them.
- * On the dashboard this file only shows the link to the page, for people who can use it.
  */
 (function (root) {
   'use strict';
   var doc = root.document;
   var ERRORS = {
     signed_out: 'You were signed out. Sign in again to keep going.',
-    discord_relink: 'Connect your Discord account again on the account page, then come back.',
-    discord_not_linked: 'Connect your Discord account on the account page first.',
+    not_found: "You can't use this any more.",
     bot_outdated: 'The bot needs updating before this works.',
     maintenance: 'The website is in maintenance. Try again later.',
     network: 'The BEV site could not be reached. Check your connection and try again.'
@@ -30,7 +28,7 @@
   function request(body) {
     var opts = { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } };
     if (body) { opts.method = 'POST'; opts.headers['content-type'] = 'application/json'; opts.body = JSON.stringify(body); }
-    return root.fetch('/api/licenses', opts).then(function (res) {
+    return root.fetch('/api/admin/keys', opts).then(function (res) {
       return res.json().then(function (d) { return d; }, function () { return {}; }).then(function (d) { return { status: res.status, data: d || {} }; });
     }, function () { return { status: 0, data: { error: 'network' } }; });
   }
@@ -93,8 +91,10 @@
   }
   function personRow(m) {
     var can = [m.grant ? 'approve payments and send keys' : '', m.manage ? 'reset and disable keys' : ''].filter(Boolean).join(', and ');
-    return row(m.name, m.user_id, null, ['Can ' + can + '.'], [button('Remove', { action: 'manager', user: m.user_id, grant: false, manage: false }, 'danger')]);
+    return row(m.name, m.user_id, null, [can ? 'Can ' + can + '.' : 'Can only look.'], [button('Remove', { action: 'manager', user: m.user_id, see: false, grant: false, manage: false }, 'danger', 'Hide this page from ' + m.name + '?')]);
   }
+
+  function ownerRow(o) { return row(o.name, o.user_id, ['Owner', 'good'], ['Always sees everything here.']); }
 
   function draw() {
     var d = state.data, t = state.tab, can = d.can;
@@ -118,7 +118,7 @@
       rows = d.licenses.filter(function (k) { return !q || k.name.toLowerCase().indexOf(q) >= 0 || k.user_id === q || k.tail.toLowerCase().indexOf(q) >= 0; }).map(keyRow);
       empty = q ? 'No key matches that.' : 'No keys yet.';
     }
-    if (t === 'people') { rows = d.managers.map(personRow); empty = 'Nobody but you can manage keys.'; }
+    if (t === 'people') { rows = (d.owners || []).map(ownerRow).concat(d.managers.map(personRow)); empty = 'Nobody but you can see this.'; }
     if (t === 'log') { rows = d.log.map(function (x) { return row(x.what, null, null, [x.actor + ' • ' + day(x.at)]); }); empty = 'Nothing yet.'; }
     $('lklist').replaceChildren.apply($('lklist'), rows);
     $('lkempty').hidden = rows.length > 0 || !empty;
@@ -128,16 +128,17 @@
   function only(which) { ['lkbusy', 'lkerr', 'lkbox'].forEach(function (id) { $(id).hidden = id !== which; }); }
   function load(quiet) {
     return request().then(function (r) {
-      if (r.status === 401) { root.location.assign('/login?back=/licenses'); return; }
-      var ok = r.status === 200 && r.data.can && (r.data.can.grant || r.data.can.manage);
+      if (r.status === 401) { root.location.assign('/login?back=/admin-keys'); return; }
+      var ok = r.status === 200 && r.data.can;
       if (!ok) {
-        if (quiet && r.status !== 200) return;
-        $('lkerrmsg').textContent = r.status === 200 ? "You haven't been given permission to manage Breach Plus keys. Only BEV's owner can give it." : errorText(r);
+        if (quiet && r.status !== 404) return;
+        $('lkerrmsg').textContent = errorText(r);
         only('lkerr');
         return;
       }
       if (state.busy) return;
       state.data = r.data;
+      if (r.data.name) { $('lktitle').textContent = r.data.name + ' keys'; doc.title = 'BEV | ' + r.data.name + ' keys'; }
       only('lkbox');
       draw();
     });
@@ -154,16 +155,13 @@
     });
     $('lkallow').addEventListener('submit', function (e) {
       e.preventDefault();
-      if (!$('lkallowgrant').checked && !$('lkallowmanage').checked) { note('Tick what they can do.', true); return; }
-      act({ action: 'manager', user: $('lkallowuser').value.trim(), grant: $('lkallowgrant').checked, manage: $('lkallowmanage').checked }, function () { $('lkallow').reset(); });
+      act({ action: 'manager', user: $('lkallowuser').value.trim(), see: true, grant: $('lkallowgrant').checked, manage: $('lkallowmanage').checked }, function () { $('lkallow').reset(); });
     });
     load(false);
+    // Only site admins have an admin panel to go back to.
+    root.fetch('/api/me', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) { $('lkback').hidden = !d.admin; }, function () {});
     root.setInterval(function () { if (!state.busy && !doc.hidden && state.data) load(true); }, 30000);
   }
 
-  if (!doc) return;
-  if ($('lkbox')) boot();
-  else if ($('lkopen')) {
-    request().then(function (r) { $('lkopen').hidden = !(r.status === 200 && r.data.can && (r.data.can.grant || r.data.can.manage)); });
-  }
+  if (doc && $('lkbox')) boot();
 })(window);

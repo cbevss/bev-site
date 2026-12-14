@@ -63,7 +63,7 @@ const NOT_A_PERSON = /bot|crawl|spider|slurp|preview|monitor|uptime|curl|wget|py
 const STATIC_FILE = /^\/[\w.-]+\.(?:css|js|png|jpe?g|gif|svg|ico|webp|txt|xml|webmanifest|woff2?)$/;
 const DASHBOARD_PATHS = new Set(['/dashboard', '/dashboard/', '/dashboard.html', '/jail-requests', '/jail-requests/', '/jail-requests.html']);
 const ADMIN_PATHS = new Set(['/admin', '/admin/', '/admin.html', '/admin-suggestions', '/admin-suggestions/', '/admin-suggestions.html', '/admin-support', '/admin-support/', '/admin-support.html']);
-const LICENSE_PATHS = new Set(['/licenses', '/licenses/', '/licenses.html']);
+const KEYS_PATHS = new Set(['/admin-keys', '/admin-keys/', '/admin-keys.html']);   // only for people the bot's owner picked
 const BANNER_STYLES = ['info', 'warning', 'success'];
 
 class Upstream extends Error {
@@ -476,7 +476,7 @@ async function publicApi(request, c, url, env) {
 const PRIVATE = { '/api/suggest': ['POST'], '/api/me': ['GET'], '/api/servers': ['GET'], '/api/config': ['GET', 'POST'], '/api/level-roles': ['GET', 'POST'], '/api/messages': ['POST'],
                   '/api/action': ['POST'], '/api/members': ['GET'], '/api/access-stamp': ['GET'], '/api/preview': ['POST'], '/api/bracket': ['GET'],
                   '/api/support/mine': ['GET'], '/api/support/new': ['POST'], '/api/support/ticket': ['GET'], '/api/support/topic': ['POST'],
-                  '/api/support/send': ['POST'], '/api/support/close': ['POST'], '/api/appeal': ['GET', 'POST'], '/api/licenses': ['GET', 'POST'] };
+                  '/api/support/send': ['POST'], '/api/support/close': ['POST'], '/api/appeal': ['GET', 'POST'] };
 
 // The website in other languages: the browser sends the English text on the page, BEV answers with translations
 // (made once with its AI, then kept). Kept here too, so busy pages don't ask the bot again.
@@ -534,9 +534,9 @@ async function linkProxy(request, c, url) {
   }
 }
 
-/* ---------- Breach Plus licenses ---------- */
+/* ---------- app license keys ---------- */
 
-// The Breach app asking about its license. It has no sign-in: the bot checks its license key and its PC's proof itself.
+// The app asking about its license. It has no sign-in: the bot checks its license key and its PC's proof itself.
 const BREACH_PATH = /^\/api\/breach\/(?:start|activate|check)$/;
 async function breachProxy(request, c, url) {
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
@@ -555,24 +555,43 @@ async function breachProxy(request, c, url) {
   }
 }
 
-// The /licenses page. Who is asking comes from their sign-in, never the page. Whether they may is decided by the bot:
-// only its owner and the people they picked, so being a site admin or a server's admin isn't enough.
-const LICENSE_ACTIONS = new Set(['approve', 'deny', 'send', 'grant', 'replace', 'reset', 'disable', 'enable', 'manager']);
-async function licensesApi(request, c, session) {
-  const viewer = String(session.user.id);
-  let res;
+// The key manager (/admin-keys and its part of the admin page). Who is asking comes from their sign-in, never the page. The bot
+// decides who may see it: only its owner and the people they picked, so being a site admin or a server's admin isn't enough.
+// For everyone else it doesn't exist: they get the same "not found" as for an address that was never there.
+const KEY_ACTIONS = new Set(['approve', 'deny', 'send', 'grant', 'replace', 'reset', 'disable', 'enable', 'manager']);
+async function keysFor(c, viewer) {
+  const res = await bot(c, '/api/breach-admin?viewer_id=' + viewer);
+  const can = res.status === 200 && res.data && res.data.can;
+  return { res, down: !can, allowed: !!can && !!(can.see || can.grant || can.manage) };
+}
+
+async function keysApi(request, c, url, secure, s) {
+  if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'not_found' }, 404);
+  if (request.method === 'POST' && request.headers.get('origin') !== url.origin) return json({ error: 'bad_origin' }, 403);
+  if (!s.session) return json({ error: 'signed_out' }, 401, [hintCookie(false, secure)]);
+  const viewer = String(s.session.user.id);
   if (request.method === 'GET') {
-    res = await bot(c, '/api/breach-admin?viewer_id=' + viewer);
-  } else {
-    const body = await readJson(request, 2000);
-    if (!body || !LICENSE_ACTIONS.has(body.action)) return json({ error: 'bad_request' }, 400);
-    res = await bot(c, '/api/breach-admin', { method: 'POST', body: JSON.stringify({
-      viewer_id: viewer, viewer_name: session.user.username || session.user.name, action: body.action, id: str(body.id, 20), user: str(body.user, 100),
-      days: str(body.days, 5), grant: body.grant === true, manage: body.manage === true }) });
+    const { res, down, allowed } = await keysFor(c, viewer);
+    if (down) return json({ error: 'bot_error' }, 503);
+    return allowed ? json(res.data) : json({ error: 'not_found' }, 404);
   }
-  if (res.status === 404) return json({ error: 'bot_outdated' }, 501);
+  const body = await readJson(request, 2000);
+  if (!body || !KEY_ACTIONS.has(body.action)) return json({ error: 'not_found' }, 404);
+  const res = await bot(c, '/api/breach-admin', { method: 'POST', body: JSON.stringify({
+    viewer_id: viewer, viewer_name: s.session.user.username || s.session.user.name, action: body.action, id: str(body.id, 20), user: str(body.user, 100),
+    days: str(body.days, 5), see: body.see === true, grant: body.grant === true, manage: body.manage === true }) });
+  if (res.status === 403 || res.status === 404) return json({ error: 'not_found' }, 404);
   if (res.status === 502 && res.data) return json({ error: 'bot_error', message: str(res.data.error) }, 502);
   return botAnswer(res) || json(res.data);
+}
+
+async function keysPage(request, env, ctx, c, url, secure, s) {
+  if (!s.account) return withSecurity(redirect('/login?back=/admin-keys', [hintCookie(false, secure)]));
+  const { down, allowed } = s.session ? await keysFor(c, String(s.session.user.id)) : { allowed: false };
+  if (allowed) return servePage(request, env, ctx, s, { noStore: true, count: false });
+  if (down) return htmlResponse(request.method === 'HEAD' ? null : messagePage({ title: 'BEV | Try again', tag: 'BEV', heading: "BEV isn't answering",
+    text: 'It may be restarting. Try again in a minute.' }), 503);
+  return servePage(new Request(new URL('/no-such-page', url), request), env, ctx, s, { count: false });
 }
 
 async function api(request, c, url, secure, s, env) {
@@ -600,7 +619,6 @@ async function api(request, c, url, secure, s, env) {
   if (!session.tok && path !== '/api/suggest' && !path.startsWith('/api/support/') && path !== '/api/appeal' && path !== '/api/bracket') return json({ error: 'discord_relink' }, 403);
   if (path === '/api/suggest') return sendSuggestion(request, c, s);
   if (path === '/api/appeal') return banAppeal(request, c, url, s);
-  if (path === '/api/licenses') return licensesApi(request, c, session);
   if (path.startsWith('/api/support/')) return supportChat(request, c, url, s, path);
   // A tournament bracket: anyone signed in can ask, and the bot only answers members of that server.
   if (path === '/api/bracket') {
@@ -1647,7 +1665,7 @@ async function botData(request, c, s, url, path) {
   const headers = { 'x-api-key': c.botApiKey };
   if (path === '/api/admin/data/download') {
     let r;
-    try { r = await fetch(c.botApiBase + '/api/data/download', { headers, signal: AbortSignal.timeout(120000) }); } catch { return json({ error: 'bot_unreachable' }, 503); }
+    try { r = await fetch(c.botApiBase + '/api/data/download?viewer_id=' + me, { headers, signal: AbortSignal.timeout(120000) }); } catch { return json({ error: 'bot_unreachable' }, 503); }
     if (r.status === 404) return json({ error: 'bot_outdated' }, 501);
     if (r.status !== 200) return json({ error: 'bot_error' }, 502);
     const day = new Date().toISOString().slice(0, 10);
@@ -1662,7 +1680,7 @@ async function botData(request, c, s, url, path) {
     if (body.byteLength > DATA_UPLOAD_MAX) return json({ error: 'too_big' }, 413);
     let r;
     try {
-      r = await fetch(c.botApiBase + '/api/data/upload', { method: 'POST', body, headers: { ...headers, 'content-type': 'application/octet-stream' },
+      r = await fetch(c.botApiBase + '/api/data/upload?viewer_id=' + me, { method: 'POST', body, headers: { ...headers, 'content-type': 'application/octet-stream' },
         signal: AbortSignal.timeout(120000) });
     } catch { return json({ error: 'bot_unreachable' }, 503); }
     let d = null;
@@ -4149,7 +4167,7 @@ export default {
       if (path === '/llms.txt' && (request.method === 'GET' || request.method === 'HEAD')) return withSecurity(await llmsTxt(request, env, c));
       if (STATIC_FILE.test(path)) return env.ASSETS.fetch(request);
 
-      // The Breach app checks its license even while the website is in maintenance.
+      // The app checks its license even while the website is in maintenance.
       if (BREACH_PATH.test(path)) return withSecurity(await breachProxy(request, c, url));
 
       const site = await loadSite(env);
@@ -4164,6 +4182,7 @@ export default {
       // Payment providers telling BEV about a subscription: checked against the provider itself, so they skip sign-in.
       if (path === '/api/stripe/webhook' && request.method === 'POST') return withSecurity(await stripeWebhook(request, env, c));
       if (path === '/api/paypal/webhook' && request.method === 'POST') return withSecurity(await paypalWebhook(request, env, c));
+      if (path === '/api/admin/keys') return withSecurity(await keysApi(request, c, url, secure, s));
       if (path.startsWith('/api/admin/')) return withSecurity(await adminApi(request, env, c, url, secure, s));
       if (s.down && !admin && path !== '/api/me') {
         if (path.startsWith('/api/')) return withSecurity(json({ error: 'maintenance' }, 503));
@@ -4173,12 +4192,7 @@ export default {
       if (path === '/api/profile' || path === '/api/account' || path.startsWith('/api/account/')) return withSecurity(await accountApi(request, env, c, url, secure, s, ctx));
       if (path.startsWith('/api/')) return withSecurity(await api(request, c, url, secure, s, env));
       if (DASHBOARD_PATHS.has(path)) return await dashboardPage(request, env, ctx, c, secure, s);
-      if (LICENSE_PATHS.has(path)) {
-        // Someone who manages keys doesn't need a server of their own, only a Discord sign-in. The bot decides the rest.
-        if (!account) return withSecurity(redirect('/login?back=/licenses', [hintCookie(false, secure)]));
-        if (!session || !session.tok) return withSecurity(redirect('/account?need=discord#connections'));
-        return await servePage(request, env, ctx, s, { noStore: true });
-      }
+      if (KEYS_PATHS.has(path)) return await keysPage(request, env, ctx, c, url, secure, s);
       if (ADMIN_PATHS.has(path)) return await adminPage(request, env, ctx, secure, s);
       // A profile: /u/<username> shows profile.html, which loads the profile itself.
       if (/^\/u\/[A-Za-z0-9_.]{3,20}\/?$/.test(path)) {

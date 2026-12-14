@@ -23,8 +23,8 @@ for name in sorted(os.listdir(SITE)):
         r = subprocess.run(["node", "--check", os.path.join(SITE, name)], capture_output=True, text=True)
         check(f"{name} parses", r.returncode == 0, r.stderr)
 
-ROUTES = {"/dashboard", "/servers", "/premium", "/discover", "/suggest", "/appeal", "/leaderboard", "/bracket", "/jail-requests", "/licenses",
-          "/admin", "/admin-suggestions", "/admin-support", "/terms", "/privacy", "/features", "/support", "/status"}
+ROUTES = {"/dashboard", "/servers", "/premium", "/discover", "/suggest", "/appeal", "/leaderboard", "/bracket", "/jail-requests",
+          "/admin", "/admin-suggestions", "/admin-support", "/admin-keys", "/terms", "/privacy", "/features", "/support", "/status"}
 
 
 def exists(url):

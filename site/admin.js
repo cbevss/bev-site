@@ -1660,6 +1660,20 @@
     $('sgstate').textContent = n ? n + ' waiting' : 'All answered';
   }, function () { $('sgstate').textContent = 'Not available'; });
 
+  // Keys: only for the bot's owner and the people they picked. Otherwise this stays hidden.
+  call('/api/admin/keys').then(function (res) {
+    if (!res.ok || !res.data.can) return;
+    var d = res.data, n = d.orders.filter(function (o) { return o.status === 'pending'; }).length;
+    $('keys-h').textContent = d.name + ' keys';
+    $('knote').textContent = 'Check payments, and send, reset or disable keys.' + (d.can.owner ? ' You also choose there who can see this.' : '');
+    $('kwait').textContent = String(n);
+    $('kwait').className = 'jrn' + (n ? '' : ' zero');
+    $('kwait').setAttribute('aria-label', n === 1 ? '1 payment to check' : n + ' payments to check');
+    $('kstate').textContent = n ? n + ' to check' : d.licenses.length + (d.licenses.length === 1 ? ' key' : ' keys');
+    $('keys').hidden = false;
+    if (root.location.hash === '#keys') $('keys').scrollIntoView();
+  }, function () { /* leaves it hidden */ });
+
   var RANK = { strong: 1, aggressive: 2, offensive: 3, threat: 4 };
   // Support chats: how many are waiting for someone. The chats themselves have their own page.
   call('/api/admin/support').then(function (res) {
