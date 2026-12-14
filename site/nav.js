@@ -120,6 +120,24 @@
     btn.setAttribute('aria-label', 'Your account');
     var pic = doc.getElementById('navav');
     btn.appendChild(pic);
+    // On phones (inside the opened menu) the button is a full-width row: picture, name and @username.
+    var rowtx = doc.createElement('span');
+    rowtx.className = 'acctrowtx';
+    rowtx.setAttribute('aria-hidden', 'true');
+    var rowname = doc.createElement('b');
+    rowname.id = 'navrowname';
+    rowname.setAttribute('translate', 'no');
+    var rowhandle = doc.createElement('span');
+    rowhandle.id = 'navrowhandle';
+    rowhandle.setAttribute('translate', 'no');
+    rowtx.appendChild(rowname);
+    rowtx.appendChild(rowhandle);
+    var chev = doc.createElement('span');
+    chev.className = 'acctchev';
+    chev.setAttribute('aria-hidden', 'true');
+    chev.textContent = '▾';
+    btn.appendChild(rowtx);
+    btn.appendChild(chev);
     var name = doc.getElementById('navname');
 
     var menu = doc.createElement('div');
@@ -176,11 +194,16 @@
     // under the picture, right edges lined up, and always fully on screen.
     function place() {
       var b = btn.getBoundingClientRect(), vw = doc.documentElement.clientWidth;
+      var wide = b.width > 120;              // the full-width row on phones
+      menu.style.width = wide ? b.width + 'px' : '';
       var w = menu.offsetWidth || 240;
       var left = Math.min(Math.max(8, b.right - w), vw - w - 8);
       menu.style.left = Math.max(8, left) + 'px';
-      menu.style.top = (b.bottom + 10) + 'px';
-      menu.style.maxHeight = Math.max(160, root.innerHeight - b.bottom - 20) + 'px';
+      // Below the button, or above it when there isn't room below (and there is above).
+      var h = menu.scrollHeight, below = root.innerHeight - b.bottom - 20, above = b.top - 20;
+      var up = h > below && above > below;
+      menu.style.top = (up ? Math.max(8, b.top - 10 - Math.min(h, above)) : b.bottom + 10) + 'px';
+      menu.style.maxHeight = Math.max(160, up ? above : below) + 'px';
     }
     root.addEventListener('resize', function () { if (!menu.hidden) place(); });
     root.addEventListener('scroll', function () { if (!menu.hidden) place(); }, { passive: true });
@@ -242,6 +265,9 @@
     name.title = user.name;   // the whole name on hover, when a long one is cut short
     var handle = doc.getElementById('navhandle');
     if (handle) { handle.textContent = user.username ? '@' + user.username : ''; handle.hidden = !user.username; }
+    var rowname = doc.getElementById('navrowname'), rowhandle = doc.getElementById('navrowhandle');
+    if (rowname) rowname.textContent = user.name;
+    if (rowhandle) rowhandle.textContent = user.username ? '@' + user.username : 'Your account';
     var prof = doc.getElementById('amprofile');
     if (prof) prof.href = user.username ? '/u/' + encodeURIComponent(user.username) : '/account';
     me.setAttribute('aria-label', 'Your account: ' + user.name);

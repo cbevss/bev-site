@@ -2192,7 +2192,21 @@ html.langlock,html.langlock body{overflow:hidden;overscroll-behavior:none}
 .amout{color:#FCA5A5}.amout:hover,.amout:focus{background:rgba(239,68,68,.15)}
 .amout:disabled{opacity:.6;cursor:progress}
 .amline{border:0;border-top:1px solid var(--line);margin:4px 0}
-@media (max-width:760px){.navbtns .acct.acctwrap{grid-column:auto;justify-self:end}}
+/* the account button's phone row (picture, name, @username) only shows inside the phone menu */
+.acctrowtx,.acctchev{display:none}
+@media (max-width:760px){
+  .navbtns .acct.acctwrap{grid-column:1/-1;justify-self:stretch;width:100%;order:-1}
+  .acctpic{display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;height:auto;min-height:60px;padding:7px 16px 7px 7px;
+    border-radius:18px;border:1px solid var(--ac2);background:linear-gradient(135deg,rgba(37,99,235,.22),rgba(9,15,32,.75));text-align:left}
+  .acctpic:hover,.acctpic[aria-expanded="true"]{box-shadow:0 0 18px var(--glow);border-color:#fff}
+  .acctpic .av{flex:none;width:44px;height:44px;font-size:18px;box-shadow:0 0 0 2px var(--ac2)}
+  .acctrowtx{display:flex;flex-direction:column;min-width:0;flex:1;line-height:1.25}
+  .acctrowtx b{font-size:16px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #navrowhandle{font-size:13.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .acctchev{display:block;flex:none;color:#fff;font-size:18px;transition:transform .2s}
+  .acctpic[aria-expanded="true"] .acctchev{transform:rotate(180deg)}
+  .acctmenu .amhead{display:none}
+}
 /* flagged support chats */
 .flagalert{display:flex;align-items:center;gap:14px;margin:0 0 22px;padding:14px 18px;border-radius:14px;border:1px solid #F59E0B;background:rgba(245,158,11,.12);color:#fff;text-decoration:none}
 .flagalert[hidden]{display:none}
