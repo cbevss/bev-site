@@ -3727,7 +3727,7 @@ async function accountApi(request, env, c, url, secure, s, ctx) {
       await logEvent(db, account.id, 'email_changed', maskEmail(used.data.email), request);
       if (old && old !== used.data.email) {
         ctx && ctx.waitUntil && ctx.waitUntil(sendEmail(env, old, 'Your BEV email address was changed', 'Your email address was changed', [`Hi ${esc(account.display_name)},`,
-          `The email address for <b>@${esc(account.username)}</b> was changed to ${esc(maskEmail(used.data.email))}.`, 'If this wasn\'t you, contact bevbotsupport@gmail.com straight away.']));
+          `The email address for <b>@${esc(account.username)}</b> was changed to ${esc(maskEmail(used.data.email))}.`, 'If this wasn\'t you, contact support@bevbotdiscord.com straight away.']));
       }
       return json({ ok: true, kind: 'email_change' });
     }
@@ -4138,7 +4138,7 @@ async function adminAccounts(request, env, c, url, s) {
         await sendEmail(env, target.email, 'Your BEV account has been banned', 'Your BEV account has been banned',
           [`Hi ${esc(target.display_name)},`, `The BEV team has banned your account <b>@${esc(target.username)}</b> ${esc(when)}.`,
            reason ? `Reason: ${esc(reason)}` : '', 'While it is banned you can’t sign in to the BEV website or use the dashboard. Your Discord servers are not affected.',
-           'If you think this is a mistake, email bevbotsupport@gmail.com.'].filter(Boolean));
+           'If you think this is a mistake, email support@bevbotdiscord.com.'].filter(Boolean));
       } catch { /* the ban still stands */ }
     }
     return json({ ok: true });

@@ -41,7 +41,7 @@
     image_big: 'That picture is too big even after shrinking it. Try a smaller one.',
     no_discord_avatar: 'Your Discord account doesn’t have a profile picture to import.',
     import_failed: 'Discord didn’t send the picture. Try again in a minute.',
-    account_disabled: 'This account has been switched off by the BEV team. Email bevbotsupport@gmail.com if you think that’s a mistake.',
+    account_disabled: 'This account has been switched off by the BEV team. Email support@bevbotdiscord.com if you think that’s a mistake.',
     no_database: 'Accounts aren’t set up on the website yet.',
     not_configured: 'Sign-in isn’t set up on the website yet.',
     bad_origin: 'Reload the page and try again.',
@@ -54,7 +54,7 @@
     if (e === 'password_breached' && r.data.count) return 'That password has appeared in ' + Number(r.data.count).toLocaleString() + ' data breaches, so it isn’t safe. Pick a different one.';
     if (e === 'account_banned') {
       return 'This account is banned ' + (r.data.until ? 'until ' + new Date(r.data.until).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' }) : 'for good') + '.' +
-        (r.data.reason ? ' Reason: ' + r.data.reason : '') + ' Email bevbotsupport@gmail.com if you think that’s a mistake.';
+        (r.data.reason ? ' Reason: ' + r.data.reason : '') + ' Email support@bevbotdiscord.com if you think that’s a mistake.';
     }
     if (e === 'username_too_soon' && r.data.next) return 'You can change your username again on ' + new Date(r.data.next).toLocaleDateString(undefined, { day: 'numeric', month: 'long' }) + '.';
     return ERRORS[e] || (r && r.status === 0 ? ERRORS.network : 'Something went wrong. Try again.');
