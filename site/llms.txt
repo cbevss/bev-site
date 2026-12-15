@@ -532,6 +532,11 @@ Good fit for: anyone looking for a free all-in-one Discord bot, an alternative t
   - Setting: Category for the channels BEV makes. Leave it empty and BEV makes a 📋bev-logs category for them.
   - Setting: Channels to ignore. Messages, reactions and threads in these channels aren't logged.
   - Setting: Skip messages from bots.
+- Role Protection: Stops people giving out roles they shouldn't. Pick protected roles that only the server owner and BEV can give (not even admins), and stop anyone giving someone a role they have themselves. BEV takes the role straight back, logs who tried, and can deal with them. BEV needs View Audit Log and Manage Roles, with its role above the protected roles. Page: https://bevbotdiscord.com/features/role-protection
+  - Setting: Protected roles. Only the server owner and BEV can give these. If anyone else gives one (admins and other bots included), it's taken straight back.
+  - Setting: Stop people giving roles they have themselves. Someone with Manage Roles can't give another member any role they have themselves, so staff can't make more staff. The server owner and BEV still can.
+  - Setting: What happens to whoever gave it. Timeouts and removing roles don't work on admins or on people whose role is above BEV's; BEV says so in the log when that happens. Choices: Just take the role back, Take it back and DM them why, Take it back and time them out for 10 minutes, Take it back and remove their roles that can manage roles.
+  - Setting: DM the server owner when it happens.
 
 ## Dashboard tools
 
