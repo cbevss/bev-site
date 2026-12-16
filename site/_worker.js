@@ -550,6 +550,8 @@ async function paypalHook(request, c) {
   if (body.length > 100000) return json({ error: 'too_large' }, 413);
   const headers = { 'content-type': 'application/json' };
   for (const h of PAYPAL_HEADERS) { const v = request.headers.get(h); if (v) headers[h] = v.slice(0, 2000); }
+  // Anything without PayPal's signature headers, or with a certificate from somewhere else, is turned away here without waking the bot.
+  if (PAYPAL_HEADERS.some((h) => !headers[h]) || !/^https:\/\/[a-z0-9.-]+\.paypal\.com\//.test(headers['paypal-cert-url'])) return json({ error: 'bad_request' }, 400);
   try {
     const r = await fetch(c.botApiBase + '/api/breach-paypal', { method: 'POST', body, headers, signal: AbortSignal.timeout(45000) });
     return new Response(await r.text(), { status: r.status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
