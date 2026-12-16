@@ -1,0 +1,19 @@
+/* Name cleanup (admin only). */
+.nc{display:flex;flex-direction:column;gap:18px}
+.nc .panel{display:flex;flex-direction:column;gap:12px}
+.nc .panel p{margin:0}
+.ncrow{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.ncgrow{flex:1 1 220px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.ncrow .field{width:100%;box-sizing:border-box}
+.nclist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:520px;overflow:auto}
+.nclist li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.02)}
+.nclist li[hidden]{display:none}
+.nclist input[type=checkbox]{width:20px;height:20px;accent-color:var(--ac2)}
+.nclist b{color:#fff;overflow-wrap:anywhere}
+.nclist small{display:block;color:var(--mut);font-size:13px;overflow-wrap:anywhere}
+.nclist .why{color:#FDE68A;font-size:13px;text-align:right}
+.nclist .new{color:#86EFAC;font-weight:600}
+.nclist .bad{color:#FCA5A5}
+.ncprog{color:var(--mut);font-size:14px}
+@media(max-width:620px){.nclist li{grid-template-columns:auto minmax(0,1fr)}.nclist .why{grid-column:2;text-align:left}}
+.nc .panel .nclist,.nc .panel .ncrow{max-width:none;width:100%}

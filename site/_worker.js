@@ -62,7 +62,7 @@ const PAGES = { '/appeal': 'Ban appeal', '/suggest': 'Suggest an idea', '/discov
 const NOT_A_PERSON = /bot|crawl|spider|slurp|preview|monitor|uptime|curl|wget|python|httpclient|headless|lighthouse|facebookexternalhit|embedly|whatsapp/i;
 const STATIC_FILE = /^\/[\w.-]+\.(?:css|js|png|jpe?g|gif|svg|ico|webp|txt|xml|webmanifest|woff2?)$/;
 const DASHBOARD_PATHS = new Set(['/dashboard', '/dashboard/', '/dashboard.html', '/jail-requests', '/jail-requests/', '/jail-requests.html']);
-const ADMIN_PATHS = new Set(['/admin', '/admin/', '/admin.html', '/admin-suggestions', '/admin-suggestions/', '/admin-suggestions.html', '/admin-support', '/admin-support/', '/admin-support.html']);
+const ADMIN_PATHS = new Set(['/admin', '/admin/', '/admin.html', '/admin-suggestions', '/admin-suggestions/', '/admin-suggestions.html', '/admin-support', '/admin-support/', '/admin-support.html', '/admin-names', '/admin-names/', '/admin-names.html']);
 const KEYS_PATHS = new Set(['/admin-keys', '/admin-keys/', '/admin-keys.html']);   // only for people the bot's owner picked
 const BANNER_STYLES = ['info', 'warning', 'success'];
 
@@ -1318,6 +1318,7 @@ const ADMIN_ROUTES = {
   '/api/admin/premium': 'GET', '/api/admin/premium/set': 'POST', '/api/admin/premium/gift': 'POST', '/api/admin/premium/paypal-plans': 'POST',
   '/api/admin/premium/check': 'POST', '/api/admin/perms': 'POST', '/api/admin/accounts': 'GET', '/api/admin/accounts/act': 'POST',
   '/api/admin/servers': 'GET', '/api/admin/servers/notify': 'POST', '/api/admin/servers/stats': 'GET',
+  '/api/admin/names': 'POST',
 };
 
 /* ---------- the inbox: what still needs setting up, which site admins can mark as done ---------- */
@@ -1655,6 +1656,7 @@ async function adminApi(request, env, c, url, secure, s) {
   if (path === '/api/admin/state') return json(await adminState(env, c, s, s.site));
   if (path === '/api/admin/perms') return changeAdminPerms(request, env, c, s);
   if (path.startsWith('/api/admin/premium')) return adminPremium(request, env, c, s, url, path);
+  if (path === '/api/admin/names') return adminNames(request, c, s);
   if (path === '/api/admin/check') return json({ checks: await connectionCheck(env, c) });
   if (path.startsWith('/api/admin/alert')) return alertApi(request, c, s, path);
   if (path === '/api/admin/inbox') return json(await inboxState(env, c));
@@ -1761,6 +1763,23 @@ async function backupTiming(request, c, s, path) {
 }
 
 /* ---------- every server BEV is in, and join DMs for the admin asking (site admins only) ---------- */
+
+// Bot-looking name cleanup. The site checks the person is a site admin (above); the bot checks they're a Discord admin in the
+// server they picked, and only ever renames members it listed itself.
+const NAME_ACTIONS = new Set(['servers', 'preview', 'apply', 'undo']);
+async function adminNames(request, c, s) {
+  const body = await readJson(request, 4000);
+  if (!body || !NAME_ACTIONS.has(body.action)) return json({ error: 'bad_request' }, 400);
+  const guild = typeof body.guild === 'string' && /^\d{15,25}$/.test(body.guild) ? body.guild : '';
+  if (body.action !== 'servers' && !guild) return json({ error: 'bad_request' }, 400);
+  const ids = (Array.isArray(body.ids) ? body.ids : []).filter((i) => typeof i === 'string' && /^\d{15,25}$/.test(i)).slice(0, 25);
+  const res = await bot(c, '/api/admin-names', { method: 'POST', body: JSON.stringify({ user: String(s.session.user.id), action: body.action, guild, ids }) });
+  if (res.error) return json({ error: res.error }, 503);
+  if (res.status === 404) return json({ error: 'bot_outdated' }, 501);
+  if (res.status === 400) return json({ error: 'refused', message: typeof (res.data && res.data.message) === 'string' ? res.data.message.slice(0, 200) : '' }, 400);
+  if (res.status !== 200 || !res.data) return json({ error: 'bot_error' }, 502);
+  return json(res.data);
+}
 
 async function adminServers(request, c, s, path) {
   const me = String(s.session.user.id);
