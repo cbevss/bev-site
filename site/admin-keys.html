@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="/styles.css?v=acb6d56ed2">
-<link rel="stylesheet" href="/admin-keys.css?v=45efd56e37">
+<link rel="stylesheet" href="/admin-keys.css?v=33d93eed09">
 </head>
 <body class="lkpage">
 <a class="skip" href="#main">Skip to content</a>
@@ -60,7 +60,7 @@
 
 <div class="lk" id="lkbox" hidden>
 <div class="bar">
-<div class="seg" id="lktabs" role="group" aria-label="Show"><button type="button" data-t="orders" aria-pressed="true">Payments</button> <button type="button" data-t="keys" aria-pressed="false">Keys</button> <button type="button" data-t="give" aria-pressed="false">Give a key</button> <button type="button" data-t="people" aria-pressed="false">Who can see this</button> <button type="button" data-t="log" aria-pressed="false">Log</button></div>
+<div class="seg" id="lktabs" role="group" aria-label="Show"><button type="button" data-t="orders" aria-pressed="true">Payments</button> <button type="button" data-t="keys" aria-pressed="false">Keys</button> <button type="button" data-t="give" aria-pressed="false">Give a key</button> <button type="button" data-t="shop" aria-pressed="false">Buy message</button> <button type="button" data-t="people" aria-pressed="false">Who can see this</button> <button type="button" data-t="log" aria-pressed="false">Log</button></div>
 <a class="mini" id="lkback" href="/admin#keys" hidden>← Back to the admin panel</a>
 </div>
 <p class="fnote no" id="lkready" hidden>The bot's signing key isn't set yet, so keys can't be sent or used.</p>
@@ -90,6 +90,33 @@
 <p>Leave both unticked if they should only look. Someone who isn't a site admin opens it at <b>bevbotdiscord.com/admin-keys</b>, signed in with their Discord.</p>
 </form>
 
+<form class="panel" id="lkshop" hidden>
+<h2 class="disp">The buy message</h2>
+<p>What members see in Discord, with the <b>I've paid</b> and <b>My key</b> buttons under it. Leave a box empty and that part is left out.</p>
+<div class="lkshop">
+<div class="lkshopform">
+<div class="lktwo">
+<label class="lkwide"><span class="flabel">Name</span><input class="field" id="lkstitle" maxlength="80" placeholder="Breach Plus" autocomplete="off"></label>
+<label class="lkwide"><span class="flabel">Price</span><input class="field" id="lksprice" maxlength="60" placeholder="£20" autocomplete="off"></label>
+</div>
+<label class="lkwide"><span class="flabel">One line about it</span><textarea class="field" id="lksabout" maxlength="500" rows="2"></textarea></label>
+<label class="lkwide"><span class="flabel">What you get (one per line)</span><textarea class="field" id="lksperks" maxlength="800" rows="4"></textarea></label>
+<div class="lkwide"><span class="flabel">Ways to pay</span>
+<div id="lksmethods"></div>
+<button class="mini ghost" type="button" id="lksadd">+ Add a way to pay</button></div>
+<label class="lkwide"><span class="flabel">Small print at the bottom</span><input class="field" id="lksafter" maxlength="300" placeholder="Paid? Press I've paid and BEV will DM your key once it's been checked." autocomplete="off"></label>
+</div>
+<div class="lkpreview" aria-label="Preview"><span class="flabel">Preview</span><div class="lkembed" id="lkspreview"></div>
+<div class="lkpbtns"><span class="lkpbtn go">💳 I've paid</span><span class="lkpbtn">🔑 My key</span></div></div>
+</div>
+<div class="lkform lkshopend">
+<button class="mini go" type="submit">Save</button>
+<label><span class="flabel">Channel</span><select class="field" id="lkschannel"></select></label>
+<button class="mini" type="button" id="lkspost">Post in Discord</button>
+</div>
+<p class="fnote" id="lksposted" hidden></p>
+</form>
+
 <ul class="lklist" id="lklist"></ul>
 <p class="lkempty" id="lkempty" hidden></p>
 </div>
@@ -105,6 +132,6 @@
 <script src="/updates.js?v=9b226bb762" defer></script>
 <script src="/nav.js?v=6cb67e946d" defer></script>
 <script src="/supportchat.js?v=9c8372b2a9" defer></script>
-<script src="/admin-keys.js?v=16aecd1461" defer></script>
+<script src="/admin-keys.js?v=ee8e17cafc" defer></script>
 </body>
 </html>

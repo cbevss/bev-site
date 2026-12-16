@@ -24,3 +24,20 @@
 .lkform label.tick input{width:20px;height:20px;accent-color:var(--ac)}
 .lkempty{color:var(--mut);margin:0}
 @media(max-width:760px){.lkrow{grid-template-columns:minmax(0,1fr)}.lkbtns{justify-content:flex-start}}
+.lkshop{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;margin:16px 0}
+.lkshopform{display:flex;flex-direction:column;gap:14px}
+.lkwide{display:flex;flex-direction:column;gap:6px}
+.lkwide textarea{resize:vertical;min-height:60px;font:inherit}
+.lkmethod{display:grid;grid-template-columns:minmax(0,150px) minmax(0,1fr) auto;gap:8px;margin-bottom:8px}
+.lkmethod .mini{min-height:44px;padding:0 12px}
+.lkembed{border-left:4px solid #F5B301;border-radius:6px;background:#0c0e14;padding:14px 16px;color:#dbdee1;font-size:14.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.lkembed h3{margin:0 0 8px;font-size:16px;color:#fff}
+.lkembed p{margin:0 0 10px}
+.lkembed small{display:block;color:#949ba4;font-size:12.5px}
+.lkpbtns{display:flex;gap:8px;margin-top:8px}
+.lkpbtn{padding:7px 14px;border-radius:8px;background:#2b2d31;color:#fff;font-size:14px;font-weight:600}
+.lkpbtn.go{background:#248046}
+.lkshopend{margin-top:6px}
+@media(max-width:760px){.lkshop{grid-template-columns:minmax(0,1fr)}.lkmethod{grid-template-columns:minmax(0,1fr)}}
+.lktwo{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:14px}
+.lkshop .field{width:100%;box-sizing:border-box}
