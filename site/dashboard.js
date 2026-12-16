@@ -148,7 +148,27 @@
     showBar();
   }
   // The save bar only appears once something has been changed, and stays (showing the result) after saving until it's dismissed.
-  function showBar() { $('savebar').hidden = !(panel === 'board' && state.barWanted && state.dismissed === null); }
+  // It slides up from the bottom and back down. --savebar-h tells things that sit above it (the snow button) how far to move,
+  // with the same timing, so the gap between them never changes.
+  var BAR_SLIDE = 360;
+  function barHeight() {
+    var bar = $('savebar');
+    document.documentElement.style.setProperty('--savebar-h', bar.hidden || bar.classList.contains('out') ? '0px' : bar.offsetHeight + 'px');
+  }
+  function showBar() {
+    var bar = $('savebar'), want = panel === 'board' && state.barWanted && state.dismissed === null;
+    if (want) {
+      bar.classList.remove('out');
+      bar.hidden = false;
+    } else if (!bar.hidden && !bar.classList.contains('out')) {
+      bar.classList.add('out');
+      setTimeout(function () {
+        if (bar.classList.contains('out')) { bar.hidden = true; bar.classList.remove('out'); }
+      }, BAR_SLIDE);
+    }
+    barHeight();
+  }
+  if (window.ResizeObserver) new ResizeObserver(barHeight).observe($('savebar'));
 
   function say(text) { $('live').textContent = text; }
 
@@ -3686,7 +3706,7 @@
 
   function dismiss() {
     state.dismissed = JSON.stringify(changes(state.original, state.draft));
-    $('savebar').hidden = true;
+    showBar();
     say('Save bar hidden. It comes back when you change something.');
   }
 
