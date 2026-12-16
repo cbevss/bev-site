@@ -175,7 +175,7 @@
       A.api('/api/account/forgot', { login: $('flogin').value }).then(function (r) {
         A.busy(btn, false);
         if (r.status !== 200) return A.note($('fmsg'), A.errorText(r), false);
-        A.note($('fmsg'), r.data.email_ready === false ? 'Emails aren’t set up on the website yet, so a reset link can’t be sent. Email bevbotsupport@gmail.com for help.'
+        A.note($('fmsg'), r.data.email_ready === false ? 'Emails aren’t set up on the website yet, so a reset link can’t be sent. Email support@bevbotdiscord.com for help.'
           : 'If that account exists, a reset link is on its way to its email address. It works for 1 hour.', r.data.email_ready !== false);
       });
     });
