@@ -14,7 +14,7 @@
   };
   var STATES = { unused: ['Not used yet', ''], used: ['On', 'good'], disabled: ['Disabled', 'bad'], ended: ['Ran out', 'warn'] };
   var ORDERS = { pending: ['To check', 'warn'], approved: ['Approved, key not sent', 'good'], sending: ['Sending', ''], sent: ['Key sent', 'good'], denied: ['Denied', 'bad'] };
-  var state = { data: null, tab: null, busy: false };
+  var state = { data: null, tab: null, busy: false, openTrails: {} };
 
   function $(id) { return doc.getElementById(id); }
   function el(tag, cls, text) {
@@ -23,6 +23,7 @@
     if (text !== undefined && text !== null) n.textContent = text;
     return n;
   }
+  function stamp(seconds) { return new Date(seconds * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'medium' }); }
   function day(seconds) { return new Date(seconds * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }); }
 
   function request(body) {
@@ -77,8 +78,28 @@
     if (o.status === 'pending') buttons.push(button('Approve', { action: 'approve', id: String(o.id) }, 'go'));
     if (o.status === 'approved') buttons.push(button('Send key', { action: 'send', id: String(o.id) }, 'go'));
     if (o.status === 'pending' || o.status === 'approved') buttons.push(button('Deny', { action: 'deny', id: String(o.id) }, 'danger'));
-    return row(o.user_name, o.user_id, ORDERS[o.status], [{ cls: 'lknote', text: o.note },
-      'Sent ' + day(o.created) + (o.decided_by ? ' • ' + (o.status === 'denied' ? 'denied' : 'approved') + ' by ' + o.decided_by : '')], buttons);
+    var li = row(o.user_name, o.user_id, ORDERS[o.status], [{ cls: 'lknote', text: (o.ref ? o.ref + ' • ' : '') + o.note },
+      'Made ' + stamp(o.created) + (o.decided_by ? ' • ' + (o.status === 'denied' ? 'closed' : 'approved') + ' by ' + o.decided_by : ''),
+      o.paypal_order ? 'PayPal order ' + o.paypal_order + (o.paypal_capture ? ' • payment ' + o.paypal_capture : '') + (o.amount ? ' • ' + o.amount + ' ' + o.currency : '') +
+        (o.paid_at ? ' • paid ' + stamp(o.paid_at) : ' • not paid') : ''], buttons);
+    if (o.trail && o.trail.length) {
+      var open = !!state.openTrails[o.id], more = el('button', 'mini ghost', (open ? 'Hide' : 'Show') + ' every step (' + o.trail.length + ')');
+      more.type = 'button';
+      more.addEventListener('click', function () { state.openTrails[o.id] = !open; draw(); });
+      (li.querySelector('.lkbtns') || li.appendChild(el('div', 'lkbtns'))).append(more);
+      if (open) {
+        var list = el('ol', 'lktrail');
+        o.trail.forEach(function (t) {
+          var item = el('li'), what = el('span');
+          what.append(el('b', null, t.kind), t.actor ? ' (' + t.actor + ')' : '');
+          Object.keys(t.detail || {}).forEach(function (k) { what.append(el('br'), k.replace(/_/g, ' ') + ': ', el('code', null, String(t.detail[k]))); });
+          item.append(el('span', null, stamp(t.at)), what);
+          list.append(item);
+        });
+        li.append(list);
+      }
+    }
+    return li;
   }
   function keyRow(k) {
     var can = state.data.can, on = k.state === 'used' || k.state === 'unused', buttons = [];
@@ -130,22 +151,23 @@
   /* ----- the buy message: its wording is the owner's, set here ----- */
   var DEFAULT_AFTER = 'Pick how you want to pay below. BEV opens a private ticket for you.';
   function methodRow(m) {
-    var box = el('div', 'lkmethod');
+    var auto = !!(m && m.kind === 'paypal'), box = el('div', 'lkmethod' + (auto ? ' auto' : ''));
+    box.setAttribute('data-kind', auto ? 'paypal' : 'ticket');
     var name = el('input', 'field'); name.maxLength = 40; name.placeholder = 'PayPal'; name.value = (m && m.name) || ''; name.setAttribute('aria-label', 'Way to pay');
     var details = el('input', 'field'); details.maxLength = 200; details.placeholder = 'Where to send it (only shown in their ticket)'; details.value = (m && m.details) || ''; details.setAttribute('aria-label', 'Details');
     var del = el('button', 'mini ghost', 'Remove'); del.type = 'button';
     del.addEventListener('click', function () { box.remove(); preview(); });
-    box.append(name, details, del);
+    if (auto) { details.hidden = true; box.append(name, details, el('span', 'lkauto', 'Automatic: no ticket, key sent when paid'), del); } else box.append(name, details, del);
     return box;
   }
   function shopNow() {
     var methods = [];
     doc.querySelectorAll('#lksmethods .lkmethod').forEach(function (b) {
       var f = b.querySelectorAll('input');
-      if (f[0].value.trim()) methods.push({ name: f[0].value.trim(), details: f[1].value.trim() });
+      if (f[0].value.trim()) methods.push({ name: f[0].value.trim(), details: f[1].value.trim(), kind: b.getAttribute('data-kind') });
     });
     return { title: $('lkstitle').value.trim(), price: $('lksprice').value.trim(), about: $('lksabout').value.trim(), perks: $('lksperks').value.trim(),
-      after: $('lksafter').value.trim(), methods: methods };
+      after: $('lksafter').value.trim(), amount: $('lksamount').value.trim(), currency: $('lkscurrency').value, methods: methods };
   }
   function preview() {
     var s = shopNow(), box = $('lkspreview'), parts = [];
@@ -155,6 +177,11 @@
     if (perks.length) parts.push(el('p', null, perks.map(function (l) { return '• ' + l; }).join('\n')));
     parts.push(el('small', null, s.after || DEFAULT_AFTER));
     box.replaceChildren.apply(box, parts);
+    var pp = state.data.paypal || {}, usesPaypal = s.methods.some(function (m) { return m.kind === 'paypal'; });
+    $('lkspp').hidden = !usesPaypal;
+    $('lkspphook').textContent = pp.webhook || '';
+    $('lksppstate').textContent = !pp.ready ? "PayPal isn't connected yet: add PAYPAL_CLIENT_ID, PAYPAL_SECRET and PAYPAL_WEBHOOK_ID to the bot on Render. Until then this option tells buyers to pick another."
+      : (pp.live ? 'PayPal is connected, taking real payments.' : 'PayPal is connected in sandbox (test) mode: no real money moves. Set PAYPAL_MODE=live on Render when ready.');
     var menu = $('lkspmenu'), opts = s.methods.map(function (m) { return el('span', null, m.name); });
     menu.replaceChildren.apply(menu, opts.length ? opts : [el('span', 'none', 'Add a way to pay')]);
   }
@@ -162,6 +189,7 @@
     var s = state.data.shop || {};
     $('lkstitle').value = s.title || ''; $('lksprice').value = s.price || ''; $('lksabout').value = s.about || '';
     $('lksperks').value = s.perks || ''; $('lksafter').value = s.after || '';
+    $('lksamount').value = s.amount || ''; $('lkscurrency').value = s.currency || 'GBP';
     var rows = (s.methods || []).map(methodRow);
     if (!rows.length) rows = [methodRow()];
     $('lksmethods').replaceChildren.apply($('lksmethods'), rows);
@@ -208,6 +236,11 @@
     $('lkshop').addEventListener('input', preview);
     $('lksadd').addEventListener('click', function () {
       if (doc.querySelectorAll('#lksmethods .lkmethod').length < 8) { $('lksmethods').append(methodRow()); }
+    });
+    $('lkspaypal').addEventListener('click', function () {
+      if (doc.querySelectorAll('#lksmethods .lkmethod').length >= 8 || doc.querySelector('#lksmethods .lkmethod.auto')) return;
+      $('lksmethods').prepend(methodRow({ name: 'PayPal', details: '', kind: 'paypal' }));
+      preview();
     });
     $('lksrewarble').addEventListener('click', function () {
       if (doc.querySelectorAll('#lksmethods .lkmethod').length >= 8) return;

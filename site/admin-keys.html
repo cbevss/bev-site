@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="/styles.css?v=a6150517fc">
-<link rel="stylesheet" href="/admin-keys.css?v=4a3ae5bed9">
+<link rel="stylesheet" href="/admin-keys.css?v=02be523f87">
 </head>
 <body class="lkpage">
 <a class="skip" href="#main">Skip to content</a>
@@ -103,7 +103,16 @@
 <label class="lkwide"><span class="flabel">What you get (one per line)</span><textarea class="field" id="lksperks" maxlength="800" rows="4"></textarea></label>
 <div class="lkwide"><span class="flabel">Ways to pay</span>
 <div id="lksmethods"></div>
-<button class="mini ghost" type="button" id="lksadd">+ Add a way to pay</button> <button class="mini ghost" type="button" id="lksrewarble">+ Add Rewarble gift card</button></div>
+<button class="mini ghost" type="button" id="lksadd">+ Add a way to pay</button> <button class="mini ghost" type="button" id="lksrewarble">+ Add Rewarble gift card</button> <button class="mini ghost" type="button" id="lkspaypal">+ Add PayPal (automatic)</button></div>
+<div class="lkwide" id="lkspp" hidden>
+<span class="flabel">Automatic PayPal</span>
+<p class="lkpp" id="lksppstate"></p>
+<div class="lktwo">
+<label class="lkwide"><span class="flabel">Exact amount PayPal charges</span><input class="field" id="lksamount" inputmode="decimal" maxlength="10" placeholder="20.00" autocomplete="off"></label>
+<label class="lkwide"><span class="flabel">Currency</span><select class="field" id="lkscurrency"><option>GBP</option><option>USD</option><option>EUR</option></select></label>
+</div>
+<p class="lkpp">The buyer pays on PayPal's own page and BEV DMs the key as soon as PayPal confirms it. A refund or a dispute switches that key off straight away. Your webhook address for PayPal: <code id="lkspphook"></code></p>
+</div>
 <label class="lkwide"><span class="flabel">Small print at the bottom</span><input class="field" id="lksafter" maxlength="300" placeholder="Pick how you want to pay below. BEV opens a private ticket for you." autocomplete="off"></label>
 </div>
 <div class="lkpreview" aria-label="Preview"><span class="flabel">Preview</span><div class="lkembed" id="lkspreview"></div>
@@ -133,6 +142,6 @@
 <script src="/updates.js?v=9b226bb762" defer></script>
 <script src="/nav.js?v=6cb67e946d" defer></script>
 <script src="/supportchat.js?v=9c8372b2a9" defer></script>
-<script src="/admin-keys.js?v=cf3a404626" defer></script>
+<script src="/admin-keys.js?v=ef137114cb" defer></script>
 </body>
 </html>
