@@ -452,7 +452,92 @@
       .catch(function () { newsShown = false; });
   }
 
+  /* ---------- Christmas: 1 to 26 December (UK time), then back to normal by itself ----------
+     ?xmas=1 shows it any day (to preview it), ?xmas=0 hides it. */
+  function christmasNow() {
+    try {
+      var q = new URLSearchParams(root.location.search).get('xmas');
+      if (q === '1') return true;
+      if (q === '0') return false;
+    } catch (e) { /* old browsers */ }
+    var parts;
+    try {
+      parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', month: 'numeric', day: 'numeric' }).formatToParts(new Date());
+    } catch (e) { parts = null; }
+    var month = parts ? Number(parts.find(function (p) { return p.type === 'month'; }).value) : new Date().getMonth() + 1;
+    var day = parts ? Number(parts.find(function (p) { return p.type === 'day'; }).value) : new Date().getDate();
+    return month === 12 && day >= 1 && day <= 26;
+  }
+  function snowOn() { try { return root.localStorage.getItem('bev-snow') !== 'off'; } catch (e) { return true; } }
+  function christmas() {
+    if (!christmasNow()) return;
+    doc.documentElement.classList.add('xmas');
+    // A garland of lights along the top, and a festive line under the top bar.
+    var lights = doc.createElement('div');
+    lights.className = 'xmaslights';
+    lights.setAttribute('aria-hidden', 'true');
+    for (var i = 0; i < 40; i++) lights.appendChild(doc.createElement('i'));
+    doc.body.insertBefore(lights, doc.body.firstChild);
+    var nav = doc.querySelector('header.nav');
+    if (nav) {
+      var hello = doc.createElement('p');
+      hello.className = 'xmashello wrap';
+      hello.innerHTML = '<span aria-hidden="true">🎄</span> Merry Christmas from BEV! <span aria-hidden="true">🎁</span>';
+      nav.insertAdjacentElement('afterend', hello);
+    }
+    // Snow: light, stops when the tab is hidden, never for people who prefer less motion, and can be switched off.
+    var reduce = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var toggle = doc.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'xmassnowbtn';
+    doc.body.appendChild(toggle);
+    var canvas = null, flakes = [], raf = 0;
+    function size() { if (!canvas) return; canvas.width = root.innerWidth; canvas.height = root.innerHeight; }
+    function start() {
+      if (reduce || canvas) return;
+      canvas = doc.createElement('canvas');
+      canvas.className = 'xmassnow';
+      canvas.setAttribute('aria-hidden', 'true');
+      doc.body.appendChild(canvas);
+      size();
+      var n = Math.round(Math.min(90, root.innerWidth / 14));
+      flakes = [];
+      for (var k = 0; k < n; k++) flakes.push({ x: Math.random() * canvas.width, y: Math.random() * canvas.height, r: 1 + Math.random() * 2.6, s: .3 + Math.random() * .9, w: Math.random() * 6.28 });
+      var ctx = canvas.getContext('2d');
+      (function frame() {
+        if (!canvas) return;
+        if (!doc.hidden) {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = 'rgba(255,255,255,.85)';
+          for (var j = 0; j < flakes.length; j++) {
+            var f = flakes[j];
+            f.y += f.s; f.w += .01; f.x += Math.sin(f.w) * .35;
+            if (f.y > canvas.height + 4) { f.y = -4; f.x = Math.random() * canvas.width; }
+            ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
+          }
+        }
+        raf = root.requestAnimationFrame(frame);
+      })();
+    }
+    function stop() { if (raf) root.cancelAnimationFrame(raf); raf = 0; if (canvas) canvas.remove(); canvas = null; }
+    function label() {
+      var on = !!canvas;
+      toggle.textContent = on ? '❄️ Snow: on' : '❄️ Snow: off';
+      toggle.setAttribute('aria-pressed', String(on));
+      toggle.hidden = reduce;
+    }
+    toggle.addEventListener('click', function () {
+      if (canvas) { stop(); try { root.localStorage.setItem('bev-snow', 'off'); } catch (e) { /* private mode */ } }
+      else { try { root.localStorage.removeItem('bev-snow'); } catch (e) { /* private mode */ } start(); }
+      label();
+    });
+    root.addEventListener('resize', size);
+    if (snowOn()) start();
+    label();
+  }
+
   function boot() {
+    christmas();
     banner();
     signInButton();
     meLink();
