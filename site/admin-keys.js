@@ -209,6 +209,13 @@
     $('lksadd').addEventListener('click', function () {
       if (doc.querySelectorAll('#lksmethods .lkmethod').length < 8) { $('lksmethods').append(methodRow()); }
     });
+    $('lksrewarble').addEventListener('click', function () {
+      if (doc.querySelectorAll('#lksmethods .lkmethod').length >= 8) return;
+      var price = $('lksprice').value.trim();
+      $('lksmethods').append(methodRow({ name: 'Rewarble gift card', details: 'Buy a Rewarble Super voucher (Global, GBP)' + (price ? ' worth ' + price : '') +
+        ' and post its 16-digit code in this ticket. Only post it here, never anywhere else.' }));
+      preview();
+    });
     $('lkshop').addEventListener('submit', function (e) {
       e.preventDefault();
       act({ action: 'shop_save', shop: shopNow() });
