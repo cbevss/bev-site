@@ -539,6 +539,25 @@ async function linkProxy(request, c, url) {
 
 /* ---------- app license keys ---------- */
 
+// PayPal telling BEV about a payment. It's passed to the bot exactly as it arrived, with PayPal's signature headers: the bot
+// asks PayPal whether it really sent it, and looks the payment up at PayPal itself, before anything happens.
+const PAYPAL_HEADERS = ['paypal-auth-algo', 'paypal-cert-url', 'paypal-transmission-id', 'paypal-transmission-sig', 'paypal-transmission-time'];
+async function paypalHook(request, c) {
+  if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+  if (!c.botApiBase) return json({ error: 'not_configured' }, 503);
+  if (Number(request.headers.get('content-length') || '0') > 100000) return json({ error: 'too_large' }, 413);
+  const body = await request.text();
+  if (body.length > 100000) return json({ error: 'too_large' }, 413);
+  const headers = { 'content-type': 'application/json' };
+  for (const h of PAYPAL_HEADERS) { const v = request.headers.get(h); if (v) headers[h] = v.slice(0, 2000); }
+  try {
+    const r = await fetch(c.botApiBase + '/api/breach-paypal', { method: 'POST', body, headers, signal: AbortSignal.timeout(45000) });
+    return new Response(await r.text(), { status: r.status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  } catch {
+    return json({ error: 'bot_unreachable' }, 502);        // PayPal sends it again later
+  }
+}
+
 // The app asking about its license. It has no sign-in: the bot checks its license key and its PC's proof itself.
 const BREACH_PATH = /^\/api\/breach\/(?:start|activate|check)$/;
 async function breachProxy(request, c, url) {
@@ -565,8 +584,8 @@ const KEY_ACTIONS = new Set(['approve', 'deny', 'send', 'grant', 'replace', 'res
 // The buy message's wording, cut to size here and again by the bot.
 function keyShop(v) {
   if (!v || typeof v !== 'object') return null;
-  const methods = (Array.isArray(v.methods) ? v.methods : []).slice(0, 8).map((m) => ({ name: str(m && m.name, 40), details: str(m && m.details, 200) }));
-  return { title: str(v.title, 80), about: str(v.about, 500), price: str(v.price, 60), perks: str(v.perks, 800), after: str(v.after, 300), methods };
+  const methods = (Array.isArray(v.methods) ? v.methods : []).slice(0, 8).map((m) => ({ name: str(m && m.name, 40), details: str(m && m.details, 200), kind: m && m.kind === 'paypal' ? 'paypal' : 'ticket' }));
+  return { title: str(v.title, 80), about: str(v.about, 500), price: str(v.price, 60), perks: str(v.perks, 800), after: str(v.after, 300), amount: str(v.amount, 10), currency: str(v.currency, 3), methods };
 }
 async function keysFor(c, viewer) {
   const res = await bot(c, '/api/breach-admin?viewer_id=' + viewer);
@@ -4200,6 +4219,7 @@ export default {
 
       // The app checks its license even while the website is in maintenance.
       if (BREACH_PATH.test(path)) return withSecurity(await breachProxy(request, c, url));
+      if (path === '/api/paypal/webhook') return withSecurity(await paypalHook(request, c));
 
       const site = await loadSite(env);
       applyAdmins(c, site);
