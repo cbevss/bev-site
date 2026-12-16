@@ -472,6 +472,18 @@
   function christmas() {
     if (!christmasNow()) return;
     doc.documentElement.classList.add('xmas');
+    // The page's scrollbar becomes a candy cane: a hook at the top and red-and-white stripes that turn as you scroll.
+    // Chrome only uses page-wide scrollbar rules for the page's own scrollbar, so they're added only while it's Christmas.
+    var cane = doc.createElement('style');
+    cane.id = 'xmascane';
+    cane.textContent = '   (nav.js moves them). Chrome, Edge and Safari on computers; Firefox gets red and white; phones hide scrollbars. */\n::-webkit-scrollbar{width:16px}\n::-webkit-scrollbar-track{background:#0B1020;border-left:1px solid rgba(255,255,255,.06)}\n::-webkit-scrollbar-thumb{border:3px solid #0B1020;border-radius:999px;\n  background:repeating-linear-gradient(-45deg,#E11D2E 0 5px,#FFFFFF 5px 10px);background-position:0 var(--cane,0px);\n  box-shadow:inset -2px 0 3px rgba(0,0,0,.25),inset 2px 0 2px rgba(255,255,255,.35)}\n::-webkit-scrollbar-thumb:hover{background:repeating-linear-gradient(-45deg,#F43F5E 0 5px,#FFFFFF 5px 10px);background-position:0 var(--cane,0px)}\n::-webkit-scrollbar-button:single-button:vertical:decrement{display:block;width:16px;height:28px;background:#0B1020 url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 16 28\'%3E%3Cdefs%3E%3Cpattern id=\'s\' width=\'6\' height=\'6\' patternUnits=\'userSpaceOnUse\' patternTransform=\'rotate(45)\'%3E%3Crect width=\'6\' height=\'6\' fill=\'%23fff\'/%3E%3Crect width=\'3\' height=\'6\' fill=\'%23E11D2E\'/%3E%3C/pattern%3E%3C/defs%3E%3Cpath d=\'M12.5 28V9.5a4.5 4.5 0 0 0-9 0v1.5\' fill=\'none\' stroke=\'url(%23s)\' stroke-width=\'5\' stroke-linecap=\'round\'/%3E%3C/svg%3E") no-repeat center/14px 26px}\n::-webkit-scrollbar-button:single-button:vertical:increment{display:none}' +
+      '@supports not selector(::-webkit-scrollbar){html{scrollbar-color:#E11D2E #F8FAFC}}';
+    doc.head.appendChild(cane);
+    // Chrome only restyles the page's scrollbar (the candy cane) when it's redrawn, so redraw it once now.
+    var html = doc.documentElement;
+    html.style.overflow = 'hidden';
+    void html.offsetHeight;
+    html.style.overflow = '';
     // A garland of lights along the top, and a festive line under the top bar.
     var lights = doc.createElement('div');
     lights.className = 'xmaslights';
@@ -532,6 +544,15 @@
       label();
     });
     root.addEventListener('resize', size);
+    // The candy-cane scrollbar's stripes move with the page, so it looks like the cane turns as you scroll.
+    var caneTick = 0;
+    root.addEventListener('scroll', function () {
+      if (caneTick) return;
+      caneTick = root.requestAnimationFrame(function () {
+        caneTick = 0;
+        doc.documentElement.style.setProperty('--cane', ((root.scrollY * 0.6) % 14.14).toFixed(1) + 'px');
+      });
+    }, { passive: true });
     if (snowOn()) start();
     label();
   }
