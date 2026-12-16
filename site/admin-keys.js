@@ -98,7 +98,7 @@
 
   function draw() {
     var d = state.data, t = state.tab, can = d.can;
-    var shown = { orders: can.grant, keys: true, give: can.grant, people: can.owner, log: true };
+    var shown = { orders: can.grant, keys: true, give: can.grant, shop: can.owner, people: can.owner, log: true };
     if (!shown[t]) t = state.tab = can.grant ? 'orders' : 'keys';
     doc.querySelectorAll('#lktabs button').forEach(function (b) {
       var key = b.getAttribute('data-t');
@@ -110,6 +110,8 @@
     $('lkfind').hidden = t !== 'keys';
     $('lkgive').hidden = t !== 'give';
     $('lkallow').hidden = t !== 'people';
+    $('lkshop').hidden = t !== 'shop';
+    if (t === 'shop') drawShop();
     doc.querySelectorAll('.lkform button').forEach(function (b) { b.disabled = state.busy; });
     var rows = [], empty = '';
     if (t === 'orders') { rows = d.orders.map(orderRow); empty = 'No payments yet. They show up here when someone presses "I\'ve paid" in Discord.'; }
@@ -123,6 +125,60 @@
     $('lklist').replaceChildren.apply($('lklist'), rows);
     $('lkempty').hidden = rows.length > 0 || !empty;
     $('lkempty').textContent = empty;
+  }
+
+  /* ----- the buy message: its wording is the owner's, set here ----- */
+  var DEFAULT_AFTER = 'Pick how you want to pay below. BEV opens a private ticket for you.';
+  function methodRow(m) {
+    var box = el('div', 'lkmethod');
+    var name = el('input', 'field'); name.maxLength = 40; name.placeholder = 'PayPal'; name.value = (m && m.name) || ''; name.setAttribute('aria-label', 'Way to pay');
+    var details = el('input', 'field'); details.maxLength = 200; details.placeholder = 'Where to send it (only shown in their ticket)'; details.value = (m && m.details) || ''; details.setAttribute('aria-label', 'Details');
+    var del = el('button', 'mini ghost', 'Remove'); del.type = 'button';
+    del.addEventListener('click', function () { box.remove(); preview(); });
+    box.append(name, details, del);
+    return box;
+  }
+  function shopNow() {
+    var methods = [];
+    doc.querySelectorAll('#lksmethods .lkmethod').forEach(function (b) {
+      var f = b.querySelectorAll('input');
+      if (f[0].value.trim()) methods.push({ name: f[0].value.trim(), details: f[1].value.trim() });
+    });
+    return { title: $('lkstitle').value.trim(), price: $('lksprice').value.trim(), about: $('lksabout').value.trim(), perks: $('lksperks').value.trim(),
+      after: $('lksafter').value.trim(), methods: methods };
+  }
+  function preview() {
+    var s = shopNow(), box = $('lkspreview'), parts = [];
+    parts.push(el('h3', null, (s.title || 'Breach Plus') + (s.price ? '  •  ' + s.price : '')));
+    if (s.about) parts.push(el('p', null, s.about));
+    var perks = s.perks.split('\n').map(function (l) { return l.replace(/^[\s•*-]+/, '').trim(); }).filter(Boolean);
+    if (perks.length) parts.push(el('p', null, perks.map(function (l) { return '• ' + l; }).join('\n')));
+    parts.push(el('small', null, s.after || DEFAULT_AFTER));
+    box.replaceChildren.apply(box, parts);
+    var menu = $('lkspmenu'), opts = s.methods.map(function (m) { return el('span', null, m.name); });
+    menu.replaceChildren.apply(menu, opts.length ? opts : [el('span', 'none', 'Add a way to pay')]);
+  }
+  function fillShop() {
+    var s = state.data.shop || {};
+    $('lkstitle').value = s.title || ''; $('lksprice').value = s.price || ''; $('lksabout').value = s.about || '';
+    $('lksperks').value = s.perks || ''; $('lksafter').value = s.after || '';
+    var rows = (s.methods || []).map(methodRow);
+    if (!rows.length) rows = [methodRow()];
+    $('lksmethods').replaceChildren.apply($('lksmethods'), rows);
+    var sel = $('lkschannel'), opts = (state.data.channels || []).map(function (c) {
+      var o = el('option', null, c.name + '  (' + c.server + ')'); o.value = c.id; return o;
+    });
+    sel.replaceChildren.apply(sel, opts);
+    if (s.channel_id) sel.value = s.channel_id;
+    state.shopFilled = true;
+  }
+  function drawShop() {
+    if (!state.shopFilled) fillShop();            // never over what's being typed when the page refreshes itself
+    var s = state.data.shop || {}, where = (state.data.channels || []).filter(function (c) { return c.id === s.channel_id; })[0];
+    $('lksposted').hidden = !(s.message_id && where);
+    if (where) $('lksposted').textContent = 'Posted in ' + where.name + '. Saving updates that message.';
+    $('lkspost').textContent = s.message_id && where ? 'Post again' : 'Post in Discord';
+    preview();
   }
 
   function only(which) { ['lkbusy', 'lkerr', 'lkbox'].forEach(function (id) { $(id).hidden = id !== which; }); }
@@ -149,6 +205,27 @@
       b.addEventListener('click', function () { state.tab = b.getAttribute('data-t'); note(''); draw(); });
     });
     $('lkfind').addEventListener('input', draw);
+    $('lkshop').addEventListener('input', preview);
+    $('lksadd').addEventListener('click', function () {
+      if (doc.querySelectorAll('#lksmethods .lkmethod').length < 8) { $('lksmethods').append(methodRow()); }
+    });
+    $('lksrewarble').addEventListener('click', function () {
+      if (doc.querySelectorAll('#lksmethods .lkmethod').length >= 8) return;
+      var price = $('lksprice').value.trim();
+      $('lksmethods').append(methodRow({ name: 'Rewarble gift card', details: 'Buy a Rewarble Super voucher (Global, GBP)' + (price ? ' worth ' + price : '') +
+        ' and post its 16-digit code in this ticket. Only post it here, never anywhere else.' }));
+      preview();
+    });
+    $('lkshop').addEventListener('submit', function (e) {
+      e.preventDefault();
+      act({ action: 'shop_save', shop: shopNow() });
+    });
+    $('lkspost').addEventListener('click', function () {
+      var channel = $('lkschannel').value;
+      if (!channel) { note('BEV has no channel it can post in. Check its permissions in your server.', true); return; }
+      act({ action: 'shop_save', shop: shopNow() }, function () { act({ action: 'shop_post', channel: channel }); });
+    });
+
     $('lkgive').addEventListener('submit', function (e) {
       e.preventDefault();
       act({ action: 'grant', user: $('lkgiveuser').value.trim(), days: $('lkgivedays').value.trim() }, function () { $('lkgive').reset(); });

@@ -561,7 +561,13 @@ async function breachProxy(request, c, url) {
 // The key manager (/admin-keys and its part of the admin page). Who is asking comes from their sign-in, never the page. The bot
 // decides who may see it: only its owner and the people they picked, so being a site admin or a server's admin isn't enough.
 // For everyone else it doesn't exist: they get the same "not found" as for an address that was never there.
-const KEY_ACTIONS = new Set(['approve', 'deny', 'send', 'grant', 'replace', 'reset', 'disable', 'enable', 'manager']);
+const KEY_ACTIONS = new Set(['approve', 'deny', 'send', 'grant', 'replace', 'reset', 'disable', 'enable', 'manager', 'shop_save', 'shop_post']);
+// The buy message's wording, cut to size here and again by the bot.
+function keyShop(v) {
+  if (!v || typeof v !== 'object') return null;
+  const methods = (Array.isArray(v.methods) ? v.methods : []).slice(0, 8).map((m) => ({ name: str(m && m.name, 40), details: str(m && m.details, 200) }));
+  return { title: str(v.title, 80), about: str(v.about, 500), price: str(v.price, 60), perks: str(v.perks, 800), after: str(v.after, 300), methods };
+}
 async function keysFor(c, viewer) {
   const res = await bot(c, '/api/breach-admin?viewer_id=' + viewer);
   const can = res.status === 200 && res.data && res.data.can;
@@ -578,11 +584,11 @@ async function keysApi(request, c, url, secure, s) {
     if (down) return json({ error: 'bot_error' }, 503);
     return allowed ? json(res.data) : json({ error: 'not_found' }, 404);
   }
-  const body = await readJson(request, 2000);
+  const body = await readJson(request, 8000);
   if (!body || !KEY_ACTIONS.has(body.action)) return json({ error: 'not_found' }, 404);
   const res = await bot(c, '/api/breach-admin', { method: 'POST', body: JSON.stringify({
     viewer_id: viewer, viewer_name: s.session.user.username || s.session.user.name, action: body.action, id: str(body.id, 20), user: str(body.user, 100),
-    days: str(body.days, 5), see: body.see === true, grant: body.grant === true, manage: body.manage === true }) });
+    days: str(body.days, 5), shop: keyShop(body.shop), channel: str(body.channel, 25), see: body.see === true, grant: body.grant === true, manage: body.manage === true }) });
   if (res.status === 403 || res.status === 404) return json({ error: 'not_found' }, 404);
   if (res.status === 502 && res.data) return json({ error: 'bot_error', message: str(res.data.error) }, 502);
   return botAnswer(res) || json(res.data);
