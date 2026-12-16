@@ -422,6 +422,11 @@ button.mini.allbtn{min-height:40px;padding:0 16px;font-size:14px;white-space:now
 .mini.add:disabled{opacity:.5;cursor:not-allowed}
 body.dash{padding-bottom:132px}
 .savebar{position:fixed;left:0;right:0;bottom:0;z-index:20;border-top:1px solid var(--line);background:rgba(4,6,12,.94);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);padding-block:12px calc(12px + env(safe-area-inset-bottom))}
+.savebar{animation:savebarIn .36s cubic-bezier(.2,.8,.2,1)}
+.savebar.out{animation:savebarOut .36s cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes savebarIn{from{transform:translateY(100%)}}
+@keyframes savebarOut{to{transform:translateY(100%)}}
+@media(prefers-reduced-motion:reduce){.savebar,.savebar.out{animation:none}}
 .savebar.busy{border-top-color:#F5B94A;box-shadow:0 -12px 40px -20px rgba(245,185,74,.6)}
 .sbin{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px}
 .smsg{flex:1 1 280px;min-width:0}
@@ -2381,10 +2386,11 @@ html.xmas .nav .logo::after{content:"";position:absolute;left:-13px;top:-20px;wi
 .xmashello{margin:0 auto 4px;padding-block:0;text-align:center;font-weight:700;font-size:14.5px;letter-spacing:.02em;color:#FDE68A;text-shadow:0 0 14px rgba(250,204,21,.45)}
 /* snow and its switch */
 .xmassnow{position:fixed;inset:0;z-index:40;pointer-events:none}
-.xmassnowbtn{position:fixed;left:14px;bottom:14px;z-index:41;padding:8px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.18);
+.xmassnowbtn{position:fixed;left:14px;bottom:calc(14px + var(--savebar-h,0px));transition:bottom .36s cubic-bezier(.2,.8,.2,1);z-index:41;padding:8px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.18);
   background:rgba(9,15,32,.8);color:#fff;font:600 13px/1 inherit;font-family:inherit;cursor:pointer;backdrop-filter:blur(6px)}
 .xmassnowbtn:hover{border-color:#fff}.xmassnowbtn:focus-visible{outline:2px solid var(--ac2);outline-offset:2px}
 .xmassnowbtn[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.xmassnowbtn{transition:none}}
 /* festive touches on the main buttons and highlights */
 html.xmas .bevword{background:linear-gradient(135deg,#DC2626 0%,#DC2626 55%,#16A34A 100%)}
 @media (prefers-reduced-motion:reduce){.xmaslights i{animation:none}}
