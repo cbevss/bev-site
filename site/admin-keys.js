@@ -128,11 +128,11 @@
   }
 
   /* ----- the buy message: its wording is the owner's, set here ----- */
-  var DEFAULT_AFTER = "Paid? Press I've paid and BEV will DM your key once it's been checked.";
+  var DEFAULT_AFTER = 'Pick how you want to pay below. BEV opens a private ticket for you.';
   function methodRow(m) {
     var box = el('div', 'lkmethod');
     var name = el('input', 'field'); name.maxLength = 40; name.placeholder = 'PayPal'; name.value = (m && m.name) || ''; name.setAttribute('aria-label', 'Way to pay');
-    var details = el('input', 'field'); details.maxLength = 200; details.placeholder = 'Where to send it'; details.value = (m && m.details) || ''; details.setAttribute('aria-label', 'Details');
+    var details = el('input', 'field'); details.maxLength = 200; details.placeholder = 'Where to send it (only shown in their ticket)'; details.value = (m && m.details) || ''; details.setAttribute('aria-label', 'Details');
     var del = el('button', 'mini ghost', 'Remove'); del.type = 'button';
     del.addEventListener('click', function () { box.remove(); preview(); });
     box.append(name, details, del);
@@ -153,13 +153,10 @@
     if (s.about) parts.push(el('p', null, s.about));
     var perks = s.perks.split('\n').map(function (l) { return l.replace(/^[\s•*-]+/, '').trim(); }).filter(Boolean);
     if (perks.length) parts.push(el('p', null, perks.map(function (l) { return '• ' + l; }).join('\n')));
-    if (s.methods.length) {
-      var pay = el('p'); pay.append(el('b', null, 'How to pay'));
-      s.methods.forEach(function (m) { pay.append('\n', el('b', null, m.name), m.details ? ': ' + m.details : ''); });
-      parts.push(pay);
-    }
     parts.push(el('small', null, s.after || DEFAULT_AFTER));
     box.replaceChildren.apply(box, parts);
+    var menu = $('lkspmenu'), opts = s.methods.map(function (m) { return el('span', null, m.name); });
+    menu.replaceChildren.apply(menu, opts.length ? opts : [el('span', 'none', 'Add a way to pay')]);
   }
   function fillShop() {
     var s = state.data.shop || {};

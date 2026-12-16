@@ -41,3 +41,7 @@
 @media(max-width:760px){.lkshop{grid-template-columns:minmax(0,1fr)}.lkmethod{grid-template-columns:minmax(0,1fr)}}
 .lktwo{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:14px}
 .lkshop .field{width:100%;box-sizing:border-box}
+.lkpmenu{margin-top:8px;border-radius:8px;background:#1e1f22;color:#dbdee1;font-size:14px;overflow:hidden}
+.lkpmenuhead{display:flex;justify-content:space-between;padding:10px 14px;color:#949ba4}
+.lkpmenulist span{display:block;padding:9px 14px;border-top:1px solid #2b2d31}
+.lkpmenulist span.none{color:#949ba4;font-style:italic}

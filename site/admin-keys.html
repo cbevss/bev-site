@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="/styles.css?v=acb6d56ed2">
-<link rel="stylesheet" href="/admin-keys.css?v=33d93eed09">
+<link rel="stylesheet" href="/admin-keys.css?v=4a3ae5bed9">
 </head>
 <body class="lkpage">
 <a class="skip" href="#main">Skip to content</a>
@@ -92,7 +92,7 @@
 
 <form class="panel" id="lkshop" hidden>
 <h2 class="disp">The buy message</h2>
-<p>What members see in Discord, with the <b>I've paid</b> and <b>My key</b> buttons under it. Leave a box empty and that part is left out.</p>
+<p>What members see in Discord. They pick a way to pay from the menu, and BEV opens a private ticket with them and your team. The ticket shows where to send the money, and your team approves it there. Leave a box empty and that part is left out.</p>
 <div class="lkshop">
 <div class="lkshopform">
 <div class="lktwo">
@@ -104,10 +104,11 @@
 <div class="lkwide"><span class="flabel">Ways to pay</span>
 <div id="lksmethods"></div>
 <button class="mini ghost" type="button" id="lksadd">+ Add a way to pay</button></div>
-<label class="lkwide"><span class="flabel">Small print at the bottom</span><input class="field" id="lksafter" maxlength="300" placeholder="Paid? Press I've paid and BEV will DM your key once it's been checked." autocomplete="off"></label>
+<label class="lkwide"><span class="flabel">Small print at the bottom</span><input class="field" id="lksafter" maxlength="300" placeholder="Pick how you want to pay below. BEV opens a private ticket for you." autocomplete="off"></label>
 </div>
 <div class="lkpreview" aria-label="Preview"><span class="flabel">Preview</span><div class="lkembed" id="lkspreview"></div>
-<div class="lkpbtns"><span class="lkpbtn go">💳 I've paid</span><span class="lkpbtn">🔑 My key</span></div></div>
+<div class="lkpmenu"><div class="lkpmenuhead">Choose how to pay <span aria-hidden="true">▾</span></div><div class="lkpmenulist" id="lkspmenu"></div></div>
+<div class="lkpbtns"><span class="lkpbtn">🔑 My key</span></div></div>
 </div>
 <div class="lkform lkshopend">
 <button class="mini go" type="submit">Save</button>
@@ -132,6 +133,6 @@
 <script src="/updates.js?v=9b226bb762" defer></script>
 <script src="/nav.js?v=6cb67e946d" defer></script>
 <script src="/supportchat.js?v=9c8372b2a9" defer></script>
-<script src="/admin-keys.js?v=ee8e17cafc" defer></script>
+<script src="/admin-keys.js?v=34935d691b" defer></script>
 </body>
 </html>
