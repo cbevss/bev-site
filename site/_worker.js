@@ -458,6 +458,7 @@ async function publicApi(request, c, url, env) {
   }
   const guildId = url.searchParams.get('guild_id') || '';
   if (!ID_RE.test(guildId)) return json({ error: 'bad_request' }, 400);
+  if (env && await limited(await accountDb(env), `board:${clientIp(request)}`, 60, 60)) return json({ error: 'slow_down' }, 429);
   const res = await bot(c, '/api/leaderboard?guild_id=' + guildId);
   if (res.status === 403) return json({ error: 'private' }, 403);
   const problem = botAnswer(res);
@@ -485,7 +486,7 @@ const PRIVATE = { '/api/suggest': ['POST'], '/api/me': ['GET'], '/api/servers': 
 // (made once with its AI, then kept). Kept here too, so busy pages don't ask the bot again.
 const I18N_LANGS = new Set(['es', 'fr', 'de', 'pt', 'it', 'nl', 'pl', 'tr', 'ja']);
 const i18nMemo = new Map();
-async function i18nApi(request, c, url) {
+async function i18nApi(request, c, url, env) {
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
   if (request.headers.get('origin') !== url.origin) return json({ error: 'bad_origin' }, 403);
   const body = await readJson(request, 120000);
@@ -499,6 +500,8 @@ async function i18nApi(request, c, url) {
     if (hit) t[x] = hit; else ask.push(x);
   }
   let pending = 0;
+  // Only strings the site hasn't translated yet reach the bot's translator, so those are limited per visitor.
+  if (ask.length && env && await limited(await accountDb(env), `i18n:${clientIp(request)}`, 20, 600)) return json({ lang, t, pending: ask.length });
   if (ask.length) {
     const res = await bot(c, '/api/i18n', { method: 'POST', body: JSON.stringify({ lang, strings: ask }) });
     const got = res.status === 200 && res.data && res.data.t && typeof res.data.t === 'object' ? res.data.t : {};
@@ -606,7 +609,7 @@ async function keysPage(request, env, ctx, c, url, secure, s) {
 async function api(request, c, url, secure, s, env) {
   const path = url.pathname;
   if (LINK_PATH.test(path)) return linkProxy(request, c, url);
-  if (path === '/api/i18n') return i18nApi(request, c, url);
+  if (path === '/api/i18n') return i18nApi(request, c, url, env);
   if (path === '/api/premium' || path === '/api/premium/checkout' || path === '/api/premium/manage') return premiumApi(request, env, c, url, s, path);
   if (path === '/api/status' || path === '/api/leaderboard' || path === '/api/directory') return publicApi(request, c, url, env);
   if (!Object.prototype.hasOwnProperty.call(PRIVATE, path)) return json({ error: 'not_found' }, 404);
@@ -1493,7 +1496,7 @@ async function adminState(env, c, s, site) {
     myPerms: adminPermsFor(c, s, s.session.user.id),
     allPerms: ADMIN_MANAGER_IDS.includes(String(s.session.user.id))
       ? Object.fromEntries(c.adminIds.map((id) => [id, adminPermsFor(c, s, id)])) : {},
-    visits: await visitStats(env),
+    visits: adminPermsFor(c, s, s.session.user.id).visits === 'off' ? null : await visitStats(env),
     now: Date.now(),
   };
 }
@@ -2692,6 +2695,7 @@ async function limited(db, key, max, seconds) {
     const row = await db.prepare(`INSERT INTO rate_limits (key, n, reset) VALUES (?1, 1, ?2)
       ON CONFLICT(key) DO UPDATE SET n = CASE WHEN reset < ?3 THEN 1 ELSE n + 1 END, reset = CASE WHEN reset < ?3 THEN ?2 ELSE reset END
       RETURNING n`).bind(key, now + seconds, now).first();
+    if (Math.random() < 0.01) await db.prepare('DELETE FROM rate_limits WHERE reset < ?').bind(now - 3600).run();
     return !!row && row.n > max;
   } catch {
     return false;
@@ -3597,8 +3601,9 @@ async function accountApi(request, env, c, url, secure, s, ctx) {
   }
   if (path === '/api/account/login' && post) {
     const login = String(body.login || '').slice(0, 254);
-    if (await limited(db, `login:${ip}`, 30, 900) || await limited(db, `login:${lc(login)}`, 10, 900)) return json({ error: 'slow_down' }, 429);
+    if (await limited(db, `login:${ip}`, 30, 900)) return json({ error: 'slow_down' }, 429);
     const account = await findForLogin(db, login);
+    if (await limited(db, `login:${account ? account.id : lc(login).replace(/^@/, '')}`, 10, 900)) return json({ error: 'slow_down' }, 429);
     const ok = await checkPassword(String(body.password || ''), account ? account.pw : null);
     if (!account || !ok) {
       if (account) await logEvent(db, account.id, 'sign_in_failed', 'wrong password', request);
@@ -3684,7 +3689,7 @@ async function accountApi(request, env, c, url, secure, s, ctx) {
       await db.prepare('UPDATE account_sessions SET sudo_until = ? WHERE id = ?').bind(Date.now() + SUDO_MS, me.sid).run();
       return json({ ok: true });
     }
-    return afterFirstStep(env, c, db, request, account, 'passkey', secure, body.back);
+    return afterFirstStep(env, c, db, request, account, result.verified ? 'passkey' : 'password', secure, body.back);
   }
   if (path === '/api/account/forgot' && post) {
     if (await limited(db, `forgot:${ip}`, 5, 3600)) return json({ error: 'slow_down' }, 429);
@@ -3709,8 +3714,19 @@ async function accountApi(request, env, c, url, secure, s, ctx) {
     if (problem) return json({ error: problem }, 400);
     const breached = await passwordBreached(String(body.password));
     if (breached) return json({ error: 'password_breached', count: breached }, 400);
-    await db.prepare('UPDATE accounts SET pw = ?, email_verified = 1 WHERE id = ?').bind(await hashPassword(String(body.password)), account.id).run();
-    await db.prepare('DELETE FROM account_sessions WHERE account_id = ?').bind(account.id).run();   // everyone else is signed out
+    // This link is the first proof that whoever holds the email owns the account. If the email was never
+    // confirmed before, someone else may have made the account, so the sign-in methods they added go too.
+    const firstProof = !account.email_verified;
+    await db.batch([
+      db.prepare('UPDATE accounts SET pw = ?, email_verified = 1 WHERE id = ?').bind(await hashPassword(String(body.password)), account.id),
+      db.prepare('DELETE FROM account_sessions WHERE account_id = ?').bind(account.id),   // everyone else is signed out
+      db.prepare('DELETE FROM account_tokens WHERE account_id = ?').bind(account.id),     // and any pending email-change or other links
+      ...(firstProof ? [
+        db.prepare('DELETE FROM passkeys WHERE account_id = ?').bind(account.id),
+        db.prepare('UPDATE accounts SET totp = NULL, totp_last = 0, recovery = NULL, email_2fa = 0, discord_id = NULL, discord = NULL, discord_tok = NULL, servers = NULL WHERE id = ?').bind(account.id),
+      ] : []),
+    ]);
+    if (firstProof) Object.assign(account, { totp: null, recovery: null, email_2fa: 0 });
     await logEvent(db, account.id, 'password_reset', null, request);
     ctx && ctx.waitUntil && ctx.waitUntil(securityEmail(env, account, 'Your BEV password was reset', 'The password for your BEV account was just reset, and every device was signed out.', request));
     return json({ ok: true, two_step: twoStepMethods(account, 0).length > 0 });
@@ -4126,9 +4142,13 @@ async function adminAccounts(request, env, c, url, s) {
     : await accountBy(db, 'id', String(body.id || ''));
   if (!ADMIN_ACCOUNT_ACTIONS.includes(action)) return json({ error: 'bad_request' }, 400);
   if (!target) return json({ error: body.discord_id ? 'no_account_for_discord' : 'bad_request' }, body.discord_id ? 404 : 400);
+  if (['ban', 'disable', 'signout', 'clear_profile', 'clear_avatar', 'clear_banner', 'clear_background'].includes(action)) {
+    const targetDiscord = String(target.discord_id || '');
+    const protectedTarget = (c.mainAdminIds || []).includes(targetDiscord) || ADMIN_MANAGER_IDS.includes(targetDiscord);
+    if (action === 'ban' && targetDiscord === String(s.session.user.id)) return json({ error: 'not_yourself' }, 400);
+    if (protectedTarget && targetDiscord !== String(s.session.user.id)) return json({ error: 'not_main_admin' }, 400);
+  }
   if (action === 'ban') {
-    if (String(target.discord_id || '') === String(s.session.user.id)) return json({ error: 'not_yourself' }, 400);
-    if ((c.mainAdminIds || []).includes(String(target.discord_id || ''))) return json({ error: 'not_main_admin' }, 400);
     const days = Number(body.days);
     if (!BAN_DAYS.includes(days)) return json({ error: 'bad_request' }, 400);
     const reason = cleanText(body.reason, 300) || null;
