@@ -1360,6 +1360,7 @@
 
   /* ---------- BEV's data: download, upload and look through it (main admins) ---------- */
   var bdata = { overview: null, guild: '', table: '', page: 0, total: 0 };
+  var kodoAsked = false;
   function mb(n) { return n === null || n === undefined ? 'Unknown' : (n / 1048576).toFixed(1) + ' MB'; }
   function dataError(res) {
     var e = res.data && res.data.error;
@@ -1372,6 +1373,10 @@
     $('dnomain').hidden = main;
     $('dmain').hidden = !main;
     $('dup-d').hidden = !(state && state.canManageAdmins);
+    $('konomain').hidden = main;
+    $('komain').hidden = !main;
+    $('korefresh').hidden = !main;
+    if (main && !kodoAsked) { kodoAsked = true; koLoad(true); }
   }
   function serverList() {
     var q = $('dserverq').value.trim().toLowerCase();
@@ -1495,6 +1500,79 @@
   }
   $('bk-save').addEventListener('click', bkSave);
   $('bk-load').addEventListener('click', bkLoad);
+
+  // 5.10: Kodo's database backups to Discord (how often, how long they're kept, pause, back up now)
+  var kodo = null;
+  function koSize(n) { return n === null || n === undefined ? 'Unknown size' : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+  function koError(res) {
+    var e = res.data && res.data.error;
+    return e === 'bad_interval' ? 'Pick between 30 minutes and 30 days.' : e === 'bad_keep' ? 'Keep copies for 1 to 365 days.' :
+      e === 'not_configured' ? 'KODO_SUPABASE_URL and KODO_SUPABASE_SERVICE_KEY aren’t set on the bot yet.' :
+      e === 'no_channel' ? 'No backup channel is set on the bot (KODO_BACKUP_CHANNEL_ID or BACKUP_CHANNEL_ID).' :
+      e === 'still_running' ? 'The backup is taking a while. It carries on by itself: press Refresh in a minute.' :
+      e === 'no_permission' ? 'You can look at this section but not change it.' : dataError(res);
+  }
+  function koFact(list, label, value) {
+    var box = make('div'); box.appendChild(make('dt', '', label)); box.appendChild(make('dd', '', value)); list.appendChild(box);
+  }
+  function koShow(d) {
+    kodo = d;
+    var ready = d.configured && d.has_channel;
+    $('kostate').textContent = !d.configured ? 'Not set up' : !d.has_channel ? 'No channel' : !d.on ? 'Paused' : d.last && !d.last.ok ? 'Last one failed' : 'On';
+    $('kostate').classList.toggle('warnon', ready && d.on && !!d.last && !d.last.ok);
+    $('konote').textContent = !d.configured ? '⚠️ Kodo isn’t connected yet. Add KODO_SUPABASE_URL and KODO_SUPABASE_SERVICE_KEY to the bot’s environment variables, then restart the bot. The settings below are saved for when it is.'
+      : !d.has_channel ? '⚠️ No backup channel is set on the bot. Add KODO_BACKUP_CHANNEL_ID (or BACKUP_CHANNEL_ID) with the ID of a private channel.'
+        : d.on ? 'BEV backs Kodo up every ' + bkWords(d.every_minutes) + ' and deletes its own copies after ' + d.keep_days + ' day' + (d.keep_days === 1 ? '' : 's') + '.'
+          : 'Automatic backups are paused. Back up now still works.';
+    $('kobody').hidden = false;
+    var facts = $('kofacts'); facts.textContent = '';
+    koFact(facts, 'Last backup', d.last ? (d.last.ok ? '✅ ' : '❌ ') + ago(d.last.at) : 'None yet');
+    koFact(facts, 'Rows in it', d.last && d.last.ok && d.last.rows !== null ? String(d.last.rows) : '—');
+    koFact(facts, 'Size', d.last && d.last.ok ? koSize(d.last.bytes) : '—');
+    koFact(facts, 'Posted to', d.own_channel ? 'Kodo’s own channel' : d.has_channel ? 'BEV’s backup channel' : 'Nowhere yet');
+    koFact(facts, 'Tables', d.tables.length ? d.tables.join(', ') : '—');
+    var p = bkSplit(d.every_minutes || 1440);
+    $('ko-on').checked = d.on; $('ko-n').value = p[0]; $('ko-u').value = String(p[1]); $('ko-keep').value = d.keep_days || 14;
+    $('ko-run').disabled = !ready;
+    var list = $('koruns'); list.textContent = '';
+    if (!d.runs.length) list.appendChild(make('li', '', 'No backups yet.'));
+    d.runs.forEach(function (r) {
+      var li = make('li', r.ok ? 'good' : 'bad');
+      li.appendChild(make('b', '', (r.ok ? '✅ ' : '❌ ') + new Date(r.at * 1000).toLocaleString() + ' (' + ago(r.at) + ')'));
+      li.appendChild(make('span', 'note', r.ok ? (r.rows !== null ? r.rows + ' rows, ' : '') + koSize(r.bytes) + (r.parts ? ', ' + r.parts + ' part' + (r.parts === 1 ? '' : 's') : '') + '. ' + r.note : r.note));
+      list.appendChild(li);
+    });
+  }
+  function koLoad(quiet) {
+    if (!(state && state.isMainAdmin)) return;
+    if (!quiet) $('konote').textContent = 'Loading…';
+    call('/api/admin/kodo').then(function (res) {
+      if (res.ok) koShow(res.data); else { $('kostate').textContent = 'Not loaded'; $('konote').textContent = '❌ ' + koError(res); }
+    }, function () { $('konote').textContent = '❌ BEV didn’t answer. Try again.'; });
+  }
+  function koSave() {
+    var n = Number($('ko-n').value), min = Math.round(n * Number($('ko-u').value)), keep = Number($('ko-keep').value);
+    if (!Number.isFinite(n) || n <= 0 || min < 30 || min > 43200) { $('ko-msg').textContent = '❌ Pick between 30 minutes and 30 days.'; return; }
+    if (!Number.isInteger(keep) || keep < 1 || keep > 365) { $('ko-msg').textContent = '❌ Keep copies for 1 to 365 days.'; return; }
+    var b = $('ko-save'); b.disabled = true; $('ko-msg').textContent = 'Saving…';
+    call('/api/admin/kodo/set', { on: $('ko-on').checked, every_minutes: min, keep_days: keep }).then(function (res) {
+      if (res.ok) { koShow(res.data); $('ko-msg').textContent = ''; toast('✅ Kodo backups saved'); say('Kodo backup settings saved'); } else $('ko-msg').textContent = '❌ ' + koError(res);
+    }, function () { $('ko-msg').textContent = '❌ BEV didn’t answer. Try again.'; }).then(function () { b.disabled = false; });
+  }
+  function koRun() {
+    var b = $('ko-run'); b.disabled = true; $('ko-msg').textContent = 'Backing up Kodo… this can take a minute.';
+    call('/api/admin/kodo/run', {}).then(function (res) {
+      if (res.ok) {
+        koShow(res.data);
+        $('ko-msg').textContent = (res.data.ok ? '✅ ' : '❌ The backup failed: ') + (res.data.message || '');
+        say(res.data.ok ? 'Kodo backed up' : 'Kodo backup failed');
+      } else $('ko-msg').textContent = '❌ ' + koError(res);
+    }, function () { $('ko-msg').textContent = '❌ BEV didn’t answer. Press Refresh in a minute to see if the backup finished.'; })
+      .then(function () { b.disabled = !(kodo && kodo.configured && kodo.has_channel); });
+  }
+  $('ko-save').addEventListener('click', koSave);
+  $('ko-run').addEventListener('click', koRun);
+  $('korefresh').addEventListener('click', function () { koLoad(false); });
   $('dload').addEventListener('click', loadData);
   $('ddown').addEventListener('click', downloadData);
   $('dsend').addEventListener('click', uploadData);

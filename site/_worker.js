@@ -1318,6 +1318,7 @@ const ADMIN_ROUTES = {
   '/api/admin/support': 'GET', '/api/admin/support/act': 'POST', '/api/admin/admins': 'POST', '/api/admin/health': 'GET',
   '/api/admin/data': 'GET', '/api/admin/data/table': 'GET', '/api/admin/data/download': 'GET', '/api/admin/data/upload': 'POST',
   '/api/admin/backup': 'GET', '/api/admin/backup/set': 'POST',
+  '/api/admin/kodo': 'GET', '/api/admin/kodo/set': 'POST', '/api/admin/kodo/run': 'POST',
   '/api/admin/premium': 'GET', '/api/admin/premium/set': 'POST', '/api/admin/premium/gift': 'POST', '/api/admin/premium/paypal-plans': 'POST',
   '/api/admin/premium/check': 'POST', '/api/admin/perms': 'POST', '/api/admin/accounts': 'GET', '/api/admin/accounts/act': 'POST',
   '/api/admin/servers': 'GET', '/api/admin/servers/notify': 'POST', '/api/admin/servers/stats': 'GET',
@@ -1672,6 +1673,7 @@ async function adminApi(request, env, c, url, secure, s) {
   if (path.startsWith('/api/admin/servers')) return adminServers(request, c, s, path);
   if (path.startsWith('/api/admin/data')) return botData(request, c, s, url, path);
   if (path.startsWith('/api/admin/backup')) return backupTiming(request, c, s, path);
+  if (path === '/api/admin/kodo' || path.startsWith('/api/admin/kodo/')) return kodoBackups(request, c, s, path);
   if (path.startsWith('/api/admin/accounts')) return adminAccounts(request, env, c, url, s);
 
   const body = await readJson(request, 20000);
@@ -1763,6 +1765,62 @@ async function backupTiming(request, c, s, path) {
   if (res.status !== 200 || !res.data) return json({ error: 'bot_error' }, 502);
   if (res.data.every_minutes === undefined) return json({ error: 'bot_outdated' }, 501);
   return json(cleanBackup(res.data));
+}
+
+/* ---------- 5.10: Kodo's database backups to Discord (main admins only) ----------
+ * Kodo is the coding tutor app. The bot copies Kodo's Supabase tables to a private Discord channel; this decides how
+ * often, how long copies are kept, pauses it, and asks for one now. The Supabase key lives only on the bot: the site
+ * never sees it, and the bot never sends it. */
+
+function cleanKodo(d) {
+  const num = (v) => (Number.isFinite(v) ? v : null);
+  const run = (r) => (r && typeof r === 'object' ? { at: num(r.at), ok: r.ok === true, bytes: num(r.bytes), parts: num(r.parts), rows: num(r.rows), note: str(r.note, 300) } : null);
+  const out = {
+    configured: d.configured === true, has_channel: d.has_channel === true, own_channel: d.own_channel === true, on: d.on === true,
+    every_minutes: num(d.every_minutes), keep_days: num(d.keep_days),
+    min_minutes: num(d.min_minutes) || 30, max_minutes: num(d.max_minutes) || 43200, min_keep_days: num(d.min_keep_days) || 1, max_keep_days: num(d.max_keep_days) || 365,
+    tables: Array.isArray(d.tables) ? d.tables.slice(0, 20).map((t) => str(t, 60)).filter(Boolean) : [],
+    last: run(d.last), runs: Array.isArray(d.runs) ? d.runs.slice(0, 10).map(run).filter(Boolean) : [],
+  };
+  if (typeof d.ok === 'boolean') { out.ok = d.ok; out.message = str(d.message, 300); }
+  return out;
+}
+
+async function kodoBackups(request, c, s, path) {
+  if (!(c.mainAdminIds || c.adminIds).includes(String(s.session.user.id))) return json({ error: 'need_main_admin' }, 403);
+  let res;
+  if (path === '/api/admin/kodo/set') {
+    const body = await readJson(request, 2000);
+    if (!body || typeof body !== 'object') return json({ error: 'bad_request' }, 400);
+    const change = {};
+    if (body.every_minutes !== undefined) {
+      if (!Number.isInteger(body.every_minutes) || body.every_minutes < 30 || body.every_minutes > 43200) return json({ error: 'bad_interval' }, 400);
+      change.every_minutes = body.every_minutes;
+    }
+    if (body.keep_days !== undefined) {
+      if (!Number.isInteger(body.keep_days) || body.keep_days < 1 || body.keep_days > 365) return json({ error: 'bad_keep' }, 400);
+      change.keep_days = body.keep_days;
+    }
+    if (body.on !== undefined) {
+      if (typeof body.on !== 'boolean') return json({ error: 'bad_request' }, 400);
+      change.on = body.on;
+    }
+    if (!Object.keys(change).length) return json({ error: 'bad_request' }, 400);
+    res = await bot(c, '/api/kodo-backup', { method: 'POST', body: JSON.stringify(change) });
+  } else if (path === '/api/admin/kodo/run') {
+    res = await bot(c, '/api/kodo-backup', { method: 'POST', body: JSON.stringify({ now: true }) });
+  } else if (path === '/api/admin/kodo') {
+    res = await bot(c, '/api/kodo-backup');
+  } else return json({ error: 'not_found' }, 404);
+  if (res.error) return json({ error: res.error }, 503);
+  if (res.status === 401) return json({ error: 'bot_rejected_key' }, 502);
+  if (res.status === 404) return json({ error: 'bot_outdated' }, 501);
+  if (res.status === 504) return json({ error: 'still_running' }, 504);
+  const err = res.data && typeof res.data.error === 'string' ? res.data.error : '';
+  if (res.status === 400) return json({ error: ['bad_interval', 'bad_keep', 'not_configured', 'no_channel'].includes(err) ? err : 'bad_request' }, 400);
+  // A backup that ran and failed still comes with the state and the reason, so the page can show both.
+  if ((res.status === 200 || res.status === 502) && res.data && res.data.configured !== undefined) return json(cleanKodo(res.data));
+  return json({ error: 'bot_error', detail: str(res.data && res.data.detail, 300) }, 502);
 }
 
 /* ---------- every server BEV is in, and join DMs for the admin asking (site admins only) ---------- */
@@ -2577,7 +2635,7 @@ function cleanAdminPremium(d) {
 
 const ADMIN_SECTIONS = [
   ['inbox', 'Inbox'], ['suggestions', 'Suggestions'], ['support', 'Support chats'], ['feats', 'Dashboard settings'], ['maint', 'Maintenance mode'],
-  ['alert', 'Discord alert'], ['bann', 'Announcement banner'], ['visits', 'Visits'], ['health', 'Bot health'], ['bdata', "BEV's data"],
+  ['alert', 'Discord alert'], ['bann', 'Announcement banner'], ['visits', 'Visits'], ['health', 'Bot health'], ['bdata', "BEV's data"], ['kodo', 'Kodo backups'],
   ['check', 'Connection check'], ['premium', 'Premium and payments'], ['admins', 'Site admins'], ['accounts', 'Website accounts'],
 ];
 const ADMIN_SECTION_KEYS = new Set(ADMIN_SECTIONS.map(([k]) => k));
@@ -2601,6 +2659,7 @@ function adminSectionOf(path) {
   if (path === '/api/admin/banner') return 'bann';
   if (path === '/api/admin/health') return 'health';
   if (path.startsWith('/api/admin/data') || path.startsWith('/api/admin/backup')) return 'bdata';
+  if (path === '/api/admin/kodo' || path.startsWith('/api/admin/kodo/')) return 'kodo';
   if (path === '/api/admin/check') return 'check';
   if (path.startsWith('/api/admin/premium')) return 'premium';
   if (path === '/api/admin/admins' || path === '/api/admin/perms') return 'admins';
