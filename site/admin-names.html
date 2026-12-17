@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' data: https:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<title>BEV | Name cleanup</title>
+<meta name="description" content="BEV, an all-in-one Discord bot.">
+<meta property="og:site_name" content="BEV">
+<meta property="og:title" content="Name cleanup">
+<meta property="og:description" content="BEV, an all-in-one Discord bot.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://bevbotdiscord.com/admin-names">
+<meta property="og:image" content="https://bevbotdiscord.com/bev-app.png">
+<meta property="og:image:width" content="192">
+<meta property="og:image:height" content="192">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#2563EB">
+<link rel="icon" type="image/png" href="/bev-icon.png?v=3c7be32d19">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="/styles.css?v=e4fea59588">
+<link rel="stylesheet" href="/admin-names.css?v=ca187d2d5d">
+</head>
+<body class="ncpage">
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="hero">
+<div class="floor" aria-hidden="true"></div>
+<div class="orb" aria-hidden="true"></div>
+
+<header class="wrap nav">
+<a class="logo disp" href="/">BEV</a>
+<nav class="tabs" aria-label="Main">
+<a class="tab" href="/">Home</a>
+<a class="tab" href="/features.html">Features</a>
+<a class="tab" href="/discover">Discover</a>
+<a class="tab" href="/dashboard" data-dash>Dashboard</a>
+<a class="tab" href="/status.html" data-status>Status</a>
+<a class="tab" href="/admin" data-admin data-static>Admin</a>
+<a class="tab" href="/support.html">Support</a>
+</nav>
+<div class="navbtns"><a class="mini join" href="https://discord.gg/cbevs" target="_blank" rel="noopener noreferrer">Join Discord</a> <a class="mini" href="https://discord.com/oauth2/authorize?client_id=1562204643755429980&amp;permissions=8&amp;integration_type=0&amp;scope=bot+applications.commands" target="_blank" rel="noopener noreferrer">Add to server</a> <a class="mini" id="navin" href="/login" hidden>Sign in</a> <div class="acct" id="acct"><span class="acctme" id="navme" hidden><span class="av xs" id="navav" aria-hidden="true"></span> <span class="accttx"><span class="acctlab">Signed in as</span> <b id="navname"></b></span></span> <button class="acctout" id="navout" type="button">Sign out</button></div></div>
+</header>
+
+<div class="wrap head">
+<div class="tag mono rise">Admin</div>
+<h1 class="disp rise d1" id="nctitle">Name cleanup</h1>
+<p class="lead rise d2">Give members with obvious bot-looking names a random nickname, in servers where you're an admin. You see the list first and nothing changes until you press the button.</p>
+</div>
+</div>
+
+<main class="wrap sec" id="main">
+<noscript><div class="panel deny"><h2 class="disp">JavaScript is off</h2><p>This page needs JavaScript. Switch it on for this site, then reload the page.</p></div></noscript>
+
+<section class="panel" id="ncbusy" role="status"><p>Loading your servers…</p></section>
+<section class="panel deny" id="ncerr" hidden><h2 class="disp">Can't load this</h2><p id="ncerrmsg"></p><a class="mini" href="/admin">Back to the admin panel</a></section>
+
+<div class="nc" id="ncbox" hidden>
+<div class="bar"><a class="mini" href="/admin#names">← Back to the admin panel</a></div>
+
+<section class="panel">
+<h2 class="disp">1. Pick a server</h2>
+<p>Only servers where you're a Discord admin and BEV is a member are listed.</p>
+<div class="ncrow">
+<label class="ncgrow"><span class="flabel">Server</span><select class="field" id="ncserver"></select></label>
+<button class="mini" type="button" id="ncscan">Find bot-looking names</button>
+</div>
+<p class="fnote" id="ncnote" role="status" hidden></p>
+</section>
+
+<section class="panel" id="ncfound" hidden>
+<h2 class="disp">2. Check the list</h2>
+<p id="ncsummary"></p>
+<p>What counts: names ending in a long number, placeholder names like <b>user1234</b>, auto-made names, random letters, three or more members with the exact same name, and three or more names that only differ by their number. Ordinary names with a number on the end, like <b>alex2006</b>, are left alone. Staff, bots and anyone above BEV's role are never touched.</p>
+<div class="ncrow">
+<button class="mini ghost" type="button" id="ncall">Tick all</button> <button class="mini ghost" type="button" id="ncnone">Untick all</button>
+<input class="field ncgrow" id="ncfind" type="search" placeholder="Find a name" aria-label="Find a name" autocomplete="off">
+</div>
+<ul class="nclist" id="nclist"></ul>
+<h2 class="disp">3. Change them</h2>
+<p>Each ticked member gets a random two-word nickname, like <b>Misty Otter</b>. No two members get the same one, and none matches a name already in the server. Their username doesn't change, only how they show in this server.</p>
+<div class="ncrow">
+<button class="mini go" type="button" id="ncgo">Change the ticked names</button>
+<span class="ncprog" id="ncprog" role="status"></span>
+</div>
+</section>
+
+<section class="panel" id="ncdone" hidden>
+<h2 class="disp">Changed</h2>
+<ul class="nclist" id="ncresults"></ul>
+</section>
+
+<section class="panel" id="ncundobox" hidden>
+<h2 class="disp">Undo</h2>
+<p id="ncundotext"></p>
+<button class="mini" type="button" id="ncundo">Put the old names back</button>
+</section>
+</div>
+</main>
+
+<footer class="wrap foot">
+<div class="logo disp small">BEV</div>
+<nav class="flinks" aria-label="More links"><a href="/features.html">Commands</a> <a href="/status.html">Bot status</a> <a href="/support.html">Support</a> <a href="/suggest">Suggest an idea</a> <a href="/discover">Find a server</a> <a href="https://discord.gg/cbevs" target="_blank" rel="noopener noreferrer">Join Discord</a> <span class="appdl"><a href="/#app">Windows app</a></span></nav>
+<p>BEV is not affiliated with or endorsed by Discord.</p>
+<nav class="llinks" aria-label="Legal"><a href="/terms">Terms of Service</a> <a href="/privacy">Privacy Policy</a> <a href="mailto:bevbotsupport@gmail.com">bevbotsupport@gmail.com</a></nav>
+</footer>
+
+<script src="/updates.js?v=9b226bb762" defer></script>
+<script src="/nav.js?v=99af1e571a" defer></script>
+<script src="/supportchat.js?v=9c8372b2a9" defer></script>
+<script src="/admin-names.js?v=ce71a8763c" defer></script>
+</body>
+</html>

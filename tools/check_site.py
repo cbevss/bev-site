@@ -24,7 +24,7 @@ for name in sorted(os.listdir(SITE)):
         check(f"{name} parses", r.returncode == 0, r.stderr)
 
 ROUTES = {"/dashboard", "/servers", "/premium", "/discover", "/suggest", "/appeal", "/leaderboard", "/bracket", "/jail-requests",
-          "/admin", "/admin-suggestions", "/admin-support", "/admin-keys", "/terms", "/privacy", "/features", "/support", "/status"}
+          "/admin", "/admin-suggestions", "/admin-support", "/admin-keys", "/admin-names", "/terms", "/privacy", "/features", "/support", "/status"}
 
 
 def exists(url):
