@@ -476,9 +476,14 @@
     // Chrome only uses page-wide scrollbar rules for the page's own scrollbar, so they're added only while it's Christmas.
     var cane = doc.createElement('style');
     cane.id = 'xmascane';
-    cane.textContent = '   (nav.js moves them). Chrome, Edge and Safari on computers; Firefox gets red and white; phones hide scrollbars. */\n::-webkit-scrollbar{width:16px}\n::-webkit-scrollbar-track{background:#0B1020;border-left:1px solid rgba(255,255,255,.06)}\n::-webkit-scrollbar-thumb{border:3px solid #0B1020;border-radius:999px;\n  background:repeating-linear-gradient(-45deg,#E11D2E 0 5px,#FFFFFF 5px 10px);background-position:0 var(--cane,0px);\n  box-shadow:inset -2px 0 3px rgba(0,0,0,.25),inset 2px 0 2px rgba(255,255,255,.35)}\n::-webkit-scrollbar-thumb:hover{background:repeating-linear-gradient(-45deg,#F43F5E 0 5px,#FFFFFF 5px 10px);background-position:0 var(--cane,0px)}\n::-webkit-scrollbar-button:single-button:vertical:decrement{display:block;width:16px;height:28px;background:#0B1020 url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 16 28\'%3E%3Cdefs%3E%3Cpattern id=\'s\' width=\'6\' height=\'6\' patternUnits=\'userSpaceOnUse\' patternTransform=\'rotate(45)\'%3E%3Crect width=\'6\' height=\'6\' fill=\'%23fff\'/%3E%3Crect width=\'3\' height=\'6\' fill=\'%23E11D2E\'/%3E%3C/pattern%3E%3C/defs%3E%3Cpath d=\'M12.5 28V9.5a4.5 4.5 0 0 0-9 0v1.5\' fill=\'none\' stroke=\'url(%23s)\' stroke-width=\'5\' stroke-linecap=\'round\'/%3E%3C/svg%3E") no-repeat center/14px 26px}\n::-webkit-scrollbar-button:single-button:vertical:increment{display:none}' +
-      '@supports not selector(::-webkit-scrollbar){html{scrollbar-color:#E11D2E #F8FAFC}}';
+    cane.textContent = '   (nav.js moves them). Chrome, Edge and Safari on computers; Firefox gets red and white; phones hide scrollbars. */\n::-webkit-scrollbar{width:16px}\n::-webkit-scrollbar-track{background:#0B1020;border-left:1px solid rgba(255,255,255,.06)}\n::-webkit-scrollbar-thumb{border:3px solid #0B1020;border-radius:999px;\n  background:repeating-linear-gradient(-45deg,#E11D2E 0 5px,#FFFFFF 5px 10px);\n  box-shadow:inset -2px 0 3px rgba(0,0,0,.25),inset 2px 0 2px rgba(255,255,255,.35)}\n::-webkit-scrollbar-thumb:hover{background:repeating-linear-gradient(-45deg,#F43F5E 0 5px,#FFFFFF 5px 10px)}\n::-webkit-scrollbar-button:single-button:vertical:decrement{display:block;width:16px;height:28px;background:#0B1020 url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 16 28\'%3E%3Cdefs%3E%3Cpattern id=\'s\' width=\'6\' height=\'6\' patternUnits=\'userSpaceOnUse\' patternTransform=\'rotate(45)\'%3E%3Crect width=\'6\' height=\'6\' fill=\'%23fff\'/%3E%3Crect width=\'3\' height=\'6\' fill=\'%23E11D2E\'/%3E%3C/pattern%3E%3C/defs%3E%3Cpath d=\'M12.5 28V9.5a4.5 4.5 0 0 0-9 0v1.5\' fill=\'none\' stroke=\'url(%23s)\' stroke-width=\'5\' stroke-linecap=\'round\'/%3E%3C/svg%3E") no-repeat center/14px 26px}\n::-webkit-scrollbar-button:single-button:vertical:increment{display:none}' +
+      '@supports not selector(::-webkit-scrollbar){html{scrollbar-color:#E11D2E #F8FAFC}}' +
+      '\n::-webkit-scrollbar-thumb,::-webkit-scrollbar-thumb:hover{background-position:0 0px}';
     doc.head.appendChild(cane);
+    // The last rule is the stripes' position. Only that one rule is changed while scrolling, which costs almost nothing;
+    // a variable on the page would make the browser restyle every element on every scroll frame.
+    var caneRule = null;
+    try { caneRule = cane.sheet.cssRules[cane.sheet.cssRules.length - 1]; } catch (e) { /* no stylesheet access */ }
     // Chrome only restyles the page's scrollbar (the candy cane) when it's redrawn, so redraw it once now.
     var html = doc.documentElement;
     html.style.overflow = 'hidden';
@@ -488,7 +493,12 @@
     var lights = doc.createElement('div');
     lights.className = 'xmaslights';
     lights.setAttribute('aria-hidden', 'true');
-    for (var i = 0; i < 40; i++) lights.appendChild(doc.createElement('i'));
+    // Four layers, one per colour, so the browser fades 4 things instead of 40.
+    for (var g = 0; g < 4; g++) {
+      var strand = doc.createElement('span');
+      for (var i = 0; i < 40; i++) strand.appendChild(doc.createElement('i'));
+      lights.appendChild(strand);
+    }
     doc.body.insertBefore(lights, doc.body.firstChild);
     var nav = doc.querySelector('header.nav');
     if (nav) {
@@ -503,35 +513,30 @@
     toggle.type = 'button';
     toggle.className = 'xmassnowbtn';
     doc.body.appendChild(toggle);
-    var canvas = null, flakes = [], raf = 0;
-    function size() { if (!canvas) return; canvas.width = root.innerWidth; canvas.height = root.innerHeight; }
+    // The snow is three sheets of flakes that the browser slides down by itself (on the graphics card), so no code runs
+    // per frame and the page isn't redrawn. It stops by itself when the tab is hidden.
+    var canvas = null;
+    function sheet(count, min, max) {
+      var dots = '';
+      for (var k = 0; k < count; k++) {
+        dots += "<circle cx='" + (12 + Math.random() * 476).toFixed(0) + "' cy='" + (12 + Math.random() * 476).toFixed(0) + "' r='" + (min + Math.random() * (max - min)).toFixed(1) + "'/>";
+      }
+      return 'url("data:image/svg+xml,' + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='500' height='500' fill='#fff' fill-opacity='.85'>" + dots + '</svg>') + '")';
+    }
     function start() {
       if (reduce || canvas) return;
-      canvas = doc.createElement('canvas');
+      canvas = doc.createElement('div');
       canvas.className = 'xmassnow';
       canvas.setAttribute('aria-hidden', 'true');
+      [[6, 1, 1.7], [5, 1.6, 2.6], [4, 2.4, 3.6]].forEach(function (kind) {
+        var sway = doc.createElement('i'), fall = doc.createElement('b');
+        fall.style.backgroundImage = sheet(kind[0], kind[1], kind[2]);
+        sway.appendChild(fall);
+        canvas.appendChild(sway);
+      });
       doc.body.appendChild(canvas);
-      size();
-      var n = Math.round(Math.min(90, root.innerWidth / 14));
-      flakes = [];
-      for (var k = 0; k < n; k++) flakes.push({ x: Math.random() * canvas.width, y: Math.random() * canvas.height, r: 1 + Math.random() * 2.6, s: .3 + Math.random() * .9, w: Math.random() * 6.28 });
-      var ctx = canvas.getContext('2d');
-      (function frame() {
-        if (!canvas) return;
-        if (!doc.hidden) {
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.fillStyle = 'rgba(255,255,255,.85)';
-          for (var j = 0; j < flakes.length; j++) {
-            var f = flakes[j];
-            f.y += f.s; f.w += .01; f.x += Math.sin(f.w) * .35;
-            if (f.y > canvas.height + 4) { f.y = -4; f.x = Math.random() * canvas.width; }
-            ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, 6.283); ctx.fill();
-          }
-        }
-        raf = root.requestAnimationFrame(frame);
-      })();
     }
-    function stop() { if (raf) root.cancelAnimationFrame(raf); raf = 0; if (canvas) canvas.remove(); canvas = null; }
+    function stop() { if (canvas) canvas.remove(); canvas = null; }
     function label() {
       var on = !!canvas;
       toggle.textContent = on ? '❄️ Snow: on' : '❄️ Snow: off';
@@ -543,14 +548,13 @@
       else { try { root.localStorage.removeItem('bev-snow'); } catch (e) { /* private mode */ } start(); }
       label();
     });
-    root.addEventListener('resize', size);
     // The candy-cane scrollbar's stripes move with the page, so it looks like the cane turns as you scroll.
     var caneTick = 0;
-    root.addEventListener('scroll', function () {
+    if (caneRule && !(root.matchMedia && root.matchMedia('(pointer: coarse)').matches)) root.addEventListener('scroll', function () {   // phones hide scrollbars
       if (caneTick) return;
       caneTick = root.requestAnimationFrame(function () {
         caneTick = 0;
-        doc.documentElement.style.setProperty('--cane', ((root.scrollY * 0.6) % 14.14).toFixed(1) + 'px');
+        if (caneRule) caneRule.style.backgroundPosition = '0 ' + ((root.scrollY * 0.6) % 14.14).toFixed(1) + 'px';
       });
     }, { passive: true });
     if (snowOn()) start();
