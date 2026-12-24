@@ -106,6 +106,18 @@
     if (can.manage && k.used_at) buttons.push(button('Reset PC', { action: 'reset', id: k.id }, '', 'Let ' + k.name + "'s key be used on a new PC? It stops working on the current one."));
     if (can.grant && on) buttons.push(button('Send a new key', { action: 'replace', id: k.id }, '', 'Send ' + k.name + ' a new key? The one they have now stops working.'));
     if (can.manage) buttons.push(k.state === 'disabled' ? button('Turn back on', { action: 'enable', id: k.id }, 'go') : button('Disable', { action: 'disable', id: k.id }, 'danger'));
+    if (can.owner) {
+      // Two warnings before a key is gone for good: what deleting does, then exactly whose key it is.
+      var del = el('button', 'mini danger', 'Delete');
+      del.type = 'button';
+      del.disabled = state.busy;
+      del.addEventListener('click', function () {
+        if (!root.confirm('Delete this key for good?\n\nIt stops working straight away and can\'t be brought back. To switch a key off for a while, use Disable instead.')) return;
+        if (!root.confirm('You are deleting the key that belongs to:\n\n' + k.name + '  (Discord ID ' + k.user_id + ')\nKey ending ' + k.tail + '\n\nDelete ' + k.name + "'s key?")) return;
+        act({ action: 'delete', id: k.id, user: k.user_id });
+      });
+      buttons.push(del);
+    }
     return row(k.name, '…' + k.tail, STATES[k.state], ['Sent ' + day(k.created) + ' by ' + k.by + (k.ends ? ' • runs out ' + day(k.ends) : ''),
       k.used_at ? 'On a PC since ' + day(k.used_at) + (k.seen ? ' • last checked in ' + day(k.seen) + ' with version ' + k.version : '') : '',
       k.resets ? 'Reset ' + k.resets + (k.resets === 1 ? ' time' : ' times') : ''], buttons);

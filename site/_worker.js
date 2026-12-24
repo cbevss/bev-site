@@ -585,7 +585,7 @@ async function breachProxy(request, c, url) {
 // The key manager (/admin-keys and its part of the admin page). Who is asking comes from their sign-in, never the page. The bot
 // decides who may see it: only its owner and the people they picked, so being a site admin or a server's admin isn't enough.
 // For everyone else it doesn't exist: they get the same "not found" as for an address that was never there.
-const KEY_ACTIONS = new Set(['approve', 'deny', 'send', 'grant', 'replace', 'reset', 'disable', 'enable', 'manager', 'shop_save', 'shop_post']);
+const KEY_ACTIONS = new Set(['approve', 'deny', 'send', 'grant', 'replace', 'reset', 'disable', 'enable', 'delete', 'manager', 'shop_save', 'shop_post']);
 // The buy message's wording, cut to size here and again by the bot.
 function keyShop(v) {
   if (!v || typeof v !== 'object') return null;
