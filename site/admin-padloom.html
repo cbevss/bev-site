@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' data: https:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<title>BEV | Padloom bugs</title>
+<meta name="description" content="BEV, an all-in-one Discord bot.">
+<meta property="og:site_name" content="BEV">
+<meta property="og:title" content="Padloom bugs">
+<meta property="og:description" content="BEV, an all-in-one Discord bot.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://bevbotdiscord.com/admin-padloom">
+<meta property="og:image" content="https://bevbotdiscord.com/bev-app.png">
+<meta property="og:image:width" content="192">
+<meta property="og:image:height" content="192">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#2563EB">
+<link rel="icon" type="image/png" href="/bev-icon.png?v=3c7be32d19">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="/styles.css?v=e4fea59588">
+<link rel="stylesheet" href="/admin-padloom.css?v=e927797dea">
+</head>
+<body class="plpage">
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="hero">
+<div class="floor" aria-hidden="true"></div>
+<div class="orb" aria-hidden="true"></div>
+
+<header class="wrap nav">
+<a class="logo disp" href="/">BEV</a>
+<nav class="tabs" aria-label="Main">
+<a class="tab" href="/">Home</a>
+<a class="tab" href="/features.html">Features</a>
+<a class="tab" href="/discover">Discover</a>
+<a class="tab" href="/dashboard" data-dash>Dashboard</a>
+<a class="tab" href="/status.html" data-status>Status</a>
+<a class="tab" href="/admin" data-admin data-static>Admin</a>
+<a class="tab" href="/support.html">Support</a>
+</nav>
+<div class="navbtns"><a class="mini join" href="https://discord.gg/cbevs" target="_blank" rel="noopener noreferrer">Join Discord</a> <a class="mini" href="https://discord.com/oauth2/authorize?client_id=1562204643755429980&amp;permissions=8&amp;integration_type=0&amp;scope=bot+applications.commands" target="_blank" rel="noopener noreferrer">Add to server</a> <a class="mini" id="navin" href="/login" hidden>Sign in</a> <div class="acct" id="acct"><span class="acctme" id="navme" hidden><span class="av xs" id="navav" aria-hidden="true"></span> <span class="accttx"><span class="acctlab">Signed in as</span> <b id="navname"></b></span></span> <button class="acctout" id="navout" type="button">Sign out</button></div></div>
+</header>
+
+<div class="wrap head">
+<div class="tag mono rise">Admin</div>
+<h1 class="disp rise d1" id="pltitle">Padloom bugs</h1>
+<p class="lead rise d2">People report bugs from the Padloom app, privately. BEV posts each new one in the channel you pick, usually within a few seconds.</p>
+</div>
+</div>
+
+<main class="wrap sec" id="main">
+<noscript><div class="panel deny"><h2 class="disp">JavaScript is off</h2><p>This page needs JavaScript. Switch it on for this site, then reload the page.</p></div></noscript>
+
+<section class="panel" id="plbusy" role="status"><p>Loading your choices…</p></section>
+<section class="panel deny" id="plerr" hidden><h2 class="disp">Can't load this</h2><p id="plerrmsg"></p><a class="mini" href="/admin">Back to the admin panel</a></section>
+
+<div class="pl" id="plbox" hidden>
+<div class="bar"><a class="mini" href="/admin#padloom">← Back to the admin panel</a></div>
+<p class="plproblem" id="plproblem" role="alert" hidden></p>
+
+<form class="panel" id="plform">
+<div class="plhead">
+<div><h2 class="disp">Post new reports</h2><p id="plsays"></p></div>
+<button class="switch" type="button" role="switch" id="plon" aria-checked="false" aria-label="Post new reports"><span class="knob" aria-hidden="true"></span><span class="slab" aria-hidden="true">Off</span></button>
+</div>
+
+<div class="agrid plgrid">
+<div class="aform">
+<div class="fld"><label class="flabel" for="plchannel">Channel</label>
+<select class="field" id="plchannel"></select>
+<p class="help plwarn" id="plopen" hidden></p></div>
+<div class="fld"><label class="flabel" for="plrole">Ping a role</label>
+<select class="field" id="plrole"></select></div>
+<fieldset class="plset"><legend class="flabel">Reports to post</legend><div class="plchips" id="plkinds"></div></fieldset>
+<fieldset class="plset"><legend class="flabel">What each one shows</legend><div class="plchips">
+<label class="chk"><input type="checkbox" id="plpicture"> Their picture</label>
+<label class="chk"><input type="checkbox" id="pldetails"> Padloom and PC details</label>
+<label class="chk"><input type="checkbox" id="plcontact"> How to reach them</label>
+</div></fieldset>
+<div class="row"><button class="act save" type="submit" id="plsave">Save changes</button> <button class="mini" type="button" id="pltest">Save and post a test</button></div>
+<p class="fnote" id="plnote" role="status" hidden></p>
+</div>
+<div class="aprev">
+<p class="flabel">What you'll see in Discord</p>
+<div class="dprev">
+<img class="dav" src="/bev-avatar.png?v=7d7dbb208c" alt="" width="40" height="40">
+<div class="dbody">
+<p class="dhead"><b>BEV</b> <span class="dapp">APP</span> <span class="dtime">Today</span></p>
+<p class="dping" id="plpping" hidden><span class="dmention" id="plprole"></span></p>
+<div class="dembed" id="plpembed">
+<p class="dtitle" id="plptitle"></p>
+<p class="dtext"><b>What happened?</b><br>My stick drifts to the left after the PC wakes up.</p>
+<p class="dtext"><b>Does it keep happening?</b><br>Every time</p>
+<p class="dtext" id="plpcontact"><b>How to reach them</b><br>@someone on Discord</p>
+<div class="dtext" id="plpdetails"><b>Filled in by Padloom</b><pre>Padloom 2.10.0
+Windows 11
+DualSense (PS5), USB</pre></div>
+<div class="plpic" id="plppicture">Their picture</div>
+<p class="dfoot">Padloom report #12</p>
+</div>
+</div>
+</div>
+</div>
+</div>
+</form>
+
+<section class="panel" aria-labelledby="pllate-h">
+<h2 class="disp" id="pllate-h">Posted lately</h2>
+<ul class="pllist" id="pllist"></ul>
+<p class="plempty" id="plempty" hidden>Nothing posted yet. The next report from Padloom shows up here.</p>
+</section>
+</div>
+</main>
+
+<footer class="wrap foot">
+<div class="logo disp small">BEV</div>
+<nav class="flinks" aria-label="More links"><a href="/features.html">Commands</a> <a href="/status.html">Bot status</a> <a href="/support.html">Support</a> <a href="/suggest">Suggest an idea</a> <a href="/discover">Find a server</a> <a href="https://discord.gg/cbevs" target="_blank" rel="noopener noreferrer">Join Discord</a> <span class="appdl"><a href="/#app">Windows app</a></span></nav>
+<p>BEV is not affiliated with or endorsed by Discord.</p>
+<nav class="llinks" aria-label="Legal"><a href="/terms">Terms of Service</a> <a href="/privacy">Privacy Policy</a> <a href="mailto:bevbotsupport@gmail.com">bevbotsupport@gmail.com</a></nav>
+</footer>
+
+<script src="/updates.js?v=9b226bb762" defer></script>
+<script src="/nav.js?v=99af1e571a" defer></script>
+<script src="/supportchat.js?v=9c8372b2a9" defer></script>
+<script src="/admin-padloom.js?v=d1439f2f6d" defer></script>
+</body>
+</html>

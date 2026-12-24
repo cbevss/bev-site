@@ -1674,6 +1674,16 @@
     if (root.location.hash === '#keys') $('keys').scrollIntoView();
   }, function () { /* leaves it hidden */ });
 
+  // Padloom bugs: only for the bot's owner. Otherwise this stays hidden.
+  call('/api/admin/padloom').then(function (res) {
+    if (!res.ok || !res.data.can) return;
+    var set = res.data.settings, where = res.data.channels.filter(function (c) { return c.id === set.channel; })[0];
+    $('plstate').textContent = res.data.problem ? 'Needs a look' : set.on && where ? 'Posting in #' + where.name : 'Off';
+    $('plstate').className = 'stat' + (res.data.problem ? ' warnon' : set.on && where ? ' goodon' : '');
+    $('padloom').hidden = false;
+    if (root.location.hash === '#padloom') $('padloom').scrollIntoView();
+  }, function () { /* leaves it hidden */ });
+
   var RANK = { strong: 1, aggressive: 2, offensive: 3, threat: 4 };
   // Support chats: how many are waiting for someone. The chats themselves have their own page.
   call('/api/admin/support').then(function (res) {

@@ -1,0 +1,26 @@
+/* Padloom bugs (the bot's owner only). Everything else comes from styles.css. */
+.pl{display:flex;flex-direction:column;gap:18px}
+.pl [hidden]{display:none!important}
+.pl .panel{display:flex;flex-direction:column;align-items:stretch;gap:14px;max-width:none}
+.pl .panel p{margin:0}
+.plhead{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.plhead p{margin-top:6px;color:var(--mut)}
+.plgrid{margin-top:8px}
+.plgrid .aform{display:flex;flex-direction:column;gap:20px}
+.plset{margin:0;padding:0;border:0;min-width:0}
+.plset legend{padding:0;margin-bottom:8px}
+.plchips{display:flex;flex-wrap:wrap;gap:8px}
+.plwarn{color:#FDE68A}
+.plproblem{margin:0;padding:14px 18px;border:1px solid rgba(250,204,21,.5);border-radius:12px;background:rgba(80,60,0,.35);color:#FDE68A}
+.pl .dembed{border-left-color:#FF5C5C}
+.pl .dembed p,.pl .dembed .dtext{margin:0}
+.pl .dembed b{color:#F2F3F5}
+.pl .dembed pre{margin:4px 0 0;padding:8px 10px;border-radius:4px;background:#1E1F22;font:13px/1.45 'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
+.plpic{display:grid;place-items:center;height:110px;border-radius:6px;background:#1E1F22;color:#949BA4;font-size:13px}
+.pllist{list-style:none;max-width:none;margin:0;padding:0;display:flex;flex-direction:column}
+.pllist li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;padding:12px 0;border-top:1px solid var(--line)}
+.pllist li:first-child{border-top:0}
+.pllist b{color:#fff}
+.pllist small{color:var(--mut);font-size:14px}
+.plempty{color:var(--mut)}
+.pl .act:disabled,.pl .mini:disabled{opacity:.5;cursor:default}
