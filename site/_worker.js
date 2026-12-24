@@ -64,6 +64,7 @@ const STATIC_FILE = /^\/[\w.-]+\.(?:css|js|png|jpe?g|gif|svg|ico|webp|txt|xml|we
 const DASHBOARD_PATHS = new Set(['/dashboard', '/dashboard/', '/dashboard.html', '/jail-requests', '/jail-requests/', '/jail-requests.html']);
 const ADMIN_PATHS = new Set(['/admin', '/admin/', '/admin.html', '/admin-suggestions', '/admin-suggestions/', '/admin-suggestions.html', '/admin-support', '/admin-support/', '/admin-support.html', '/admin-names', '/admin-names/', '/admin-names.html']);
 const KEYS_PATHS = new Set(['/admin-keys', '/admin-keys/', '/admin-keys.html']);   // only for people the bot's owner picked
+const PADLOOM_PATHS = new Set(['/admin-padloom', '/admin-padloom/', '/admin-padloom.html']);   // only for the bot's owner
 const BANNER_STYLES = ['info', 'warning', 'success'];
 
 class Upstream extends Error {
@@ -621,6 +622,68 @@ async function keysApi(request, c, url, secure, s) {
 async function keysPage(request, env, ctx, c, url, secure, s) {
   if (!s.account) return withSecurity(redirect('/login?back=/admin-keys', [hintCookie(false, secure)]));
   const { down, allowed } = s.session ? await keysFor(c, String(s.session.user.id)) : { allowed: false };
+  if (allowed) return servePage(request, env, ctx, s, { noStore: true, count: false });
+  if (down) return htmlResponse(request.method === 'HEAD' ? null : messagePage({ title: 'BEV | Try again', tag: 'BEV', heading: "BEV isn't answering",
+    text: 'It may be restarting. Try again in a minute.' }), 503);
+  return servePage(new Request(new URL('/no-such-page', url), request), env, ctx, s, { count: false });
+}
+
+/* ---------- Padloom's bug reports ---------- */
+
+// padloom.app saying there's a new report. Anyone could send this, so it's only a number and a code: the report itself is
+// fetched from padloom.app with them, and a made-up one stops there without waking the bot. BEV posts it where its owner
+// chose. Any answer but "ok" makes padloom.app try again later.
+async function padloomReport(request, env, c) {
+  if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+  const told = await readJson(request, 300);
+  if (!told || !Number.isSafeInteger(told.id) || told.id < 1 || typeof told.code !== 'string' || !/^[0-9a-f]{32}$/.test(told.code)) return json({ error: 'bad_request' }, 400);
+  let report;
+  try {
+    const r = await fetch(`${str(env.PADLOOM_SITE) || 'https://padloom.app'}/api/report/handed?id=${told.id}`, {
+      headers: { accept: 'application/json', 'x-padloom-code': told.code }, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    if (r.status === 404) return json({ error: 'not_found' }, 404);
+    if (r.status !== 200) return json({ error: 'padloom_unreachable' }, 502);
+    report = await r.json();
+  } catch {
+    return json({ error: 'padloom_unreachable' }, 502);
+  }
+  const res = await bot(c, '/api/padloom-report', { method: 'POST', body: JSON.stringify({ report, code: told.code }), timeout: 42000 });
+  return res.status === 200 && res.data && res.data.ok === true ? json({ ok: true }) : json({ error: 'later' }, 503);
+}
+
+// Where those reports go, on /admin-padloom. The bot decides who may see and change it, by their Discord ID: only its owner,
+// because reports hold people's contact details. For everyone else, site admins too, the page doesn't exist.
+async function padloomFor(c, viewer) {
+  const res = await bot(c, '/api/padloom-admin?viewer_id=' + viewer);
+  return { res, down: res.status !== 200 || !res.data || typeof res.data.can !== 'boolean', allowed: res.status === 200 && !!res.data && res.data.can === true };
+}
+
+async function padloomApi(request, c, url, secure, s) {
+  if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'not_found' }, 404);
+  if (request.method === 'POST' && request.headers.get('origin') !== url.origin) return json({ error: 'bad_origin' }, 403);
+  if (!s.session) return json({ error: 'signed_out' }, 401, [hintCookie(false, secure)]);
+  const viewer = String(s.session.user.id);
+  if (request.method === 'GET') {
+    const { res, down, allowed } = await padloomFor(c, viewer);
+    if (res.status === 404) return json({ error: 'bot_outdated' }, 501);
+    if (down) return json({ error: 'bot_error' }, 503);
+    return allowed ? json(res.data) : json({ error: 'not_found' }, 404);
+  }
+  const body = await readJson(request, 4000);
+  if (!body || (body.action !== 'save' && body.action !== 'test')) return json({ error: 'bad_request' }, 400);
+  const v = body.settings && typeof body.settings === 'object' ? body.settings : {};
+  const settings = { on: v.on === true, channel: str(v.channel, 25), role: str(v.role, 25), kinds: (Array.isArray(v.kinds) ? v.kinds : []).slice(0, 20).map((k) => str(k, 20)),
+    picture: v.picture === true, details: v.details === true, contact: v.contact === true };
+  const res = await bot(c, '/api/padloom-admin', { method: 'POST', body: JSON.stringify({ viewer_id: viewer, action: body.action, settings }) });
+  if (res.status === 403) return json({ error: 'not_found' }, 404);
+  if (res.status === 404) return json({ error: 'bot_outdated' }, 501);
+  if (res.status === 502 && res.data) return json({ error: 'bot_error', message: str(res.data.error) }, 502);
+  return botAnswer(res) || json(res.data);
+}
+
+async function padloomPage(request, env, ctx, c, url, secure, s) {
+  if (!s.account) return withSecurity(redirect('/login?back=/admin-padloom', [hintCookie(false, secure)]));
+  const { down, allowed } = s.session ? await padloomFor(c, String(s.session.user.id)) : { allowed: false };
   if (allowed) return servePage(request, env, ctx, s, { noStore: true, count: false });
   if (down) return htmlResponse(request.method === 'HEAD' ? null : messagePage({ title: 'BEV | Try again', tag: 'BEV', heading: "BEV isn't answering",
     text: 'It may be restarting. Try again in a minute.' }), 503);
@@ -4261,6 +4324,7 @@ export default {
       // The app checks its license even while the website is in maintenance.
       if (BREACH_PATH.test(path)) return withSecurity(await breachProxy(request, c, url));
       if (path === '/api/paypal/webhook') return withSecurity(await paypalHook(request, c));
+      if (path === '/api/padloom/report') return withSecurity(await padloomReport(request, env, c));
 
       const site = await loadSite(env);
       applyAdmins(c, site);
@@ -4275,6 +4339,7 @@ export default {
       if (path === '/api/stripe/webhook' && request.method === 'POST') return withSecurity(await stripeWebhook(request, env, c));
       if (path === '/api/paypal/webhook' && request.method === 'POST') return withSecurity(await paypalWebhook(request, env, c));
       if (path === '/api/admin/keys') return withSecurity(await keysApi(request, c, url, secure, s));
+      if (path === '/api/admin/padloom') return withSecurity(await padloomApi(request, c, url, secure, s));
       if (path.startsWith('/api/admin/')) return withSecurity(await adminApi(request, env, c, url, secure, s));
       if (s.down && !admin && path !== '/api/me') {
         if (path.startsWith('/api/')) return withSecurity(json({ error: 'maintenance' }, 503));
@@ -4285,6 +4350,7 @@ export default {
       if (path.startsWith('/api/')) return withSecurity(await api(request, c, url, secure, s, env));
       if (DASHBOARD_PATHS.has(path)) return await dashboardPage(request, env, ctx, c, secure, s);
       if (KEYS_PATHS.has(path)) return await keysPage(request, env, ctx, c, url, secure, s);
+      if (PADLOOM_PATHS.has(path)) return await padloomPage(request, env, ctx, c, url, secure, s);
       if (ADMIN_PATHS.has(path)) return await adminPage(request, env, ctx, secure, s);
       // A profile: /u/<username> shows profile.html, which loads the profile itself.
       if (/^\/u\/[A-Za-z0-9_.]{3,20}\/?$/.test(path)) {
