@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500..800&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
 <link rel="stylesheet" href="/styles.css?v=e4fea59588">
-<link rel="stylesheet" href="/admin-keys.css?v=02be523f87">
+<link rel="stylesheet" href="/admin-keys.css?v=8e1e95550d">
 </head>
 <body class="lkpage">
 <a class="skip" href="#main">Skip to content</a>
@@ -60,7 +60,7 @@
 
 <div class="lk" id="lkbox" hidden>
 <div class="bar">
-<div class="seg" id="lktabs" role="group" aria-label="Show"><button type="button" data-t="orders" aria-pressed="true">Payments</button> <button type="button" data-t="keys" aria-pressed="false">Keys</button> <button type="button" data-t="give" aria-pressed="false">Give a key</button> <button type="button" data-t="shop" aria-pressed="false">Buy message</button> <button type="button" data-t="people" aria-pressed="false">Who can see this</button> <button type="button" data-t="log" aria-pressed="false">Log</button></div>
+<div class="seg" id="lktabs" role="group" aria-label="Show"><button type="button" data-t="orders" aria-pressed="true">Payments</button> <button type="button" data-t="keys" aria-pressed="false">Keys</button> <button type="button" data-t="give" aria-pressed="false">Give a key</button> <button type="button" data-t="shop" aria-pressed="false">Buy message</button> <button type="button" data-t="people" aria-pressed="false">Who can see this</button> <button type="button" data-t="stats" aria-pressed="false">Analytics</button> <button type="button" data-t="log" aria-pressed="false">Log</button></div>
 <a class="mini" id="lkback" href="/admin#keys" hidden>← Back to the admin panel</a>
 </div>
 <p class="fnote no" id="lkready" hidden>The bot's signing key isn't set yet, so keys can't be sent or used.</p>
@@ -127,6 +127,20 @@
 <p class="fnote" id="lksposted" hidden></p>
 </form>
 
+<section class="panel" id="lkstats" hidden>
+<h2 class="disp">Completed sales</h2>
+<p>A sale is counted once it's complete: the payment was approved and BEV delivered the key. Keys you give away and PayPal test payments aren't counted. Times follow your device's clock.</p>
+<p class="fnote no" id="lkstatserr" hidden></p>
+<div id="lkstatsbody" hidden>
+<div class="tiles" id="lkstattiles"></div>
+<div class="chartbar"><h3 id="lkstattitle">Completed sales</h3>
+<div class="seg" id="lkranges" role="group" aria-label="Time shown"><button type="button" data-r="24h" aria-pressed="false">24 hours</button> <button type="button" data-r="7d" aria-pressed="false">7 days</button> <button type="button" data-r="30d" aria-pressed="true">30 days</button> <button type="button" data-r="90d" aria-pressed="false">90 days</button> <button type="button" data-r="1y" aria-pressed="false">Year</button> <button type="button" data-r="all" aria-pressed="false">All time</button></div></div>
+<div class="chart" id="lkchart" tabindex="0" role="group" aria-describedby="lkcharthelp"><div class="tip" id="lktip" hidden></div></div>
+<p class="lkempty" id="lkcharthelp">Point at a bar, or use the arrow keys, to see its number.</p>
+<p class="lkempty" id="lkstatsay" role="status" aria-live="polite"></p>
+</div>
+</section>
+
 <ul class="lklist" id="lklist"></ul>
 <p class="lkempty" id="lkempty" hidden></p>
 </div>
@@ -142,6 +156,6 @@
 <script src="/updates.js?v=9b226bb762" defer></script>
 <script src="/nav.js?v=99af1e571a" defer></script>
 <script src="/supportchat.js?v=9c8372b2a9" defer></script>
-<script src="/admin-keys.js?v=9ad4a7198c" defer></script>
+<script src="/admin-keys.js?v=16522cd3d4" defer></script>
 </body>
 </html>
