@@ -54,3 +54,9 @@
 .lktrail b{color:#fff;font-weight:600}
 .lktrail span{overflow-wrap:anywhere}
 @media(max-width:760px){.lktrail li{grid-template-columns:minmax(0,1fr)}}
+#lkstatsbody{align-self:stretch}
+.lk .tiles{margin-top:0}
+.lk .tip .k{min-height:0;padding:0;border-radius:0}
+.lk .chartbar .seg{border-radius:22px}
+#lkchart{touch-action:pan-y}
+#lkstatsay{min-height:1.4em;font-size:14.5px}

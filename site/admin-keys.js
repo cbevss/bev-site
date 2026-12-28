@@ -14,7 +14,7 @@
   };
   var STATES = { unused: ['Not used yet', ''], used: ['On', 'good'], disabled: ['Disabled', 'bad'], ended: ['Ran out', 'warn'] };
   var ORDERS = { pending: ['To check', 'warn'], approved: ['Approved, key not sent', 'good'], sending: ['Sending', ''], sent: ['Key sent', 'good'], denied: ['Denied', 'bad'] };
-  var state = { data: null, tab: null, busy: false, openTrails: {} };
+  var state = { data: null, tab: null, busy: false, openTrails: {}, sales: null, salesAt: 0, range: '30d', chart: null };
 
   function $(id) { return doc.getElementById(id); }
   function el(tag, cls, text) {
@@ -131,7 +131,7 @@
 
   function draw() {
     var d = state.data, t = state.tab, can = d.can;
-    var shown = { orders: can.grant, keys: true, give: can.grant, shop: can.owner, people: can.owner, log: true };
+    var shown = { orders: can.grant, keys: true, give: can.grant, shop: can.owner, people: can.owner, stats: true, log: true };
     if (!shown[t]) t = state.tab = can.grant ? 'orders' : 'keys';
     doc.querySelectorAll('#lktabs button').forEach(function (b) {
       var key = b.getAttribute('data-t');
@@ -144,7 +144,9 @@
     $('lkgive').hidden = t !== 'give';
     $('lkallow').hidden = t !== 'people';
     $('lkshop').hidden = t !== 'shop';
+    $('lkstats').hidden = t !== 'stats';
     if (t === 'shop') drawShop();
+    if (t === 'stats') { if (Date.now() - state.salesAt > 60000) loadSales(); else drawStats(); }
     doc.querySelectorAll('.lkform button').forEach(function (b) { b.disabled = state.busy; });
     var rows = [], empty = '';
     if (t === 'orders') { rows = d.orders.map(orderRow); empty = 'No payments yet. They show up here when someone presses "I\'ve paid" in Discord.'; }
@@ -158,6 +160,197 @@
     $('lklist').replaceChildren.apply($('lklist'), rows);
     $('lkempty').hidden = rows.length > 0 || !empty;
     $('lkempty').textContent = empty;
+  }
+
+  /* ----- analytics: completed sales over time. The site only knows when each sale completed, so that's all this draws. ----- */
+  var SVG = 'http://www.w3.org/2000/svg';
+  var RANGES = {
+    '24h': { unit: 'hour', n: 24, title: 'per hour, last 24 hours', word: 'in the last 24 hours' },
+    '7d': { unit: 'day', n: 7, title: 'per day, last 7 days', word: 'in the last 7 days' },
+    '30d': { unit: 'day', n: 30, title: 'per day, last 30 days', word: 'in the last 30 days' },
+    '90d': { unit: 'day', n: 90, title: 'per day, last 90 days', word: 'in the last 90 days' },
+    '1y': { unit: 'month', n: 12, title: 'per month, last 12 months', word: 'in the last 12 months' },
+    all: { unit: 'month', n: 0, title: 'per month, all time', word: 'in total' }
+  };
+  function svg(tag, attrs) {
+    var n = doc.createElementNS(SVG, tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+    return n;
+  }
+  function sales(n) { return Number(n).toLocaleString('en-GB') + (n === 1 ? ' sale' : ' sales'); }
+  // The start of the hour, day or month a moment is in, on this device's clock, and the one `by` steps along.
+  function startOf(unit, date, by) {
+    var d = new Date(date.getTime());
+    if (unit === 'hour') { d.setMinutes(0, 0, 0); d.setHours(d.getHours() + by); }
+    if (unit === 'day') { d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + by); }
+    if (unit === 'month') { d.setHours(0, 0, 0, 0); d.setDate(1); d.setMonth(d.getMonth() + by); }
+    return d;
+  }
+  function bucketName(unit, d, long) {
+    if (unit === 'hour') return d.toLocaleString('en-GB', long ? { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+    if (unit === 'day') return d.toLocaleDateString('en-GB', long ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'short' });
+    return d.toLocaleDateString('en-GB', long ? { month: 'long', year: 'numeric' } : { month: 'short', year: '2-digit' });
+  }
+  // Every hour, day or month in the range, oldest first, each with how many sales completed in it. Empty ones are kept, so gaps show.
+  function buckets(times, key, nowSeconds) {
+    var r = RANGES[key], now = new Date(nowSeconds * 1000), unit = r.unit, n = r.n;
+    if (key === 'all') {
+      var first = times.length ? new Date(times[0] * 1000) : now;
+      var months = (now.getFullYear() - first.getFullYear()) * 12 + now.getMonth() - first.getMonth() + 1;
+      if (months <= 3) { unit = 'day'; n = Math.max(7, Math.round((startOf('day', now, 0) - startOf('day', first, 0)) / 86400000) + 1); } else n = months;
+    }
+    var out = [], i;
+    for (i = n - 1; i >= 0; i--) out.push({ from: startOf(unit, now, -i), count: 0 });
+    var begin = out[0].from.getTime() / 1000, at = 0;
+    times.forEach(function (t) {
+      if (t < begin) return;
+      while (at + 1 < out.length && out[at + 1].from.getTime() / 1000 <= t) at++;
+      out[at].count++;
+    });
+    return { unit: unit, list: out };
+  }
+  function niceTop(max) {
+    if (max <= 4) return 4;
+    var pow = Math.pow(10, Math.floor(Math.log10(max))), steps = [1, 2, 4, 6, 8, 10];
+    for (var i = 0; i < steps.length; i++) if (steps[i] * pow >= max) return steps[i] * pow;
+    return 10 * pow;
+  }
+  function column(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h);
+    return 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z';
+  }
+  function tile(label, value, sub) {
+    var t = el('div', 'tile');
+    t.append(el('p', 'lab mono', label), el('p', 'val', value), el('p', 'sub', sub));
+    return t;
+  }
+  function loadSales() {
+    state.salesAt = Date.now();
+    root.fetch('/api/admin/keys/sales', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } }).then(function (res) {
+      return res.json().then(function (d) { return { status: res.status, data: d || {} }; }, function () { return { status: res.status, data: {} }; });
+    }, function () { return { status: 0, data: {} }; }).then(function (r) {
+      if (r.status === 200 && Array.isArray(r.data.sales)) state.sales = { times: r.data.sales, now: r.data.now || Math.floor(Date.now() / 1000) };
+      else if (!state.sales) state.salesError = r.data.error === 'no_database' ? "The site's database isn't connected, so sales can't be counted." : "The sales couldn't be loaded. Try again in a minute.";
+      if (r.status === 200) state.salesError = '';
+      if (state.tab === 'stats') drawStats();
+    });
+    if (state.tab === 'stats') drawStats();
+  }
+  function drawStats() {
+    var have = state.sales, err = $('lkstatserr');
+    err.hidden = !!have;
+    err.className = 'fnote' + (state.salesError ? ' no' : '');
+    err.textContent = state.salesError || 'Loading the sales…';
+    $('lkstatsbody').hidden = !have;
+    if (!have) return;
+    var key = state.range, r = RANGES[key], b = buckets(have.times, key, have.now), list = b.list;
+    doc.querySelectorAll('#lkranges button').forEach(function (x) { x.setAttribute('aria-pressed', x.getAttribute('data-r') === key ? 'true' : 'false'); });
+    var wide = Math.max(300, Math.round($('lkchart').clientWidth || 600));
+    var sig = [key, have.times.length, have.times[have.times.length - 1], list.length, list[0].from.getTime(), wide].join('|');
+    if (state.chart && state.chart.sig === sig && $('lkchart').querySelector('svg')) return;       // nothing changed: leave it, and whatever bar is being read
+    var total = list.reduce(function (a, x) { return a + x.count; }, 0);
+    var best = list.reduce(function (a, x) { return x.count > a.count ? x : a; }, list[0]);
+    var unitWord = b.unit === 'hour' ? 'hour' : b.unit === 'day' ? 'day' : 'month';
+    var tiles = [tile('Completed', Number(total).toLocaleString('en-GB'), r.word),
+      tile('Best ' + unitWord, best.count ? Number(best.count).toLocaleString('en-GB') : '0', best.count ? bucketName(b.unit, best.from, false) : 'No sales yet'),
+      tile('Average', (Math.round(total / list.length * 10) / 10).toLocaleString('en-GB'), 'a ' + unitWord),
+      tile('All time', Number(have.times.length).toLocaleString('en-GB'), 'since the first sale')];
+    $('lkstattiles').replaceChildren.apply($('lkstattiles'), tiles);
+    var title = 'Completed sales ' + (key === 'all' ? 'per ' + unitWord + ', all time' : r.title);
+    $('lkstattitle').textContent = title;
+    var box = $('lkchart'), old = box.querySelector('svg');
+    if (old) old.remove();
+    $('lktip').hidden = true;
+    box.setAttribute('aria-label', title + ': ' + sales(total) + '. Use the left and right arrow keys to read each ' + unitWord + '.');
+    var W = wide, H = 230, padL = 36, padR = 6, padT = 24, padB = 30;
+    var plotW = W - padL - padR, plotH = H - padT - padB, max = best.count, top = niceTop(max), slot = plotW / list.length, bw = Math.max(2, Math.min(56, slot - 2));
+    var s = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, width: W, height: H, 'aria-hidden': 'true', focusable: 'false' });
+    var grid = svg('g', { 'class': 'grid' }), axis = svg('g', { 'class': 'axis' });
+    [0, top / 2, top].forEach(function (t) {
+      var y = padT + plotH - (t / top) * plotH;
+      grid.appendChild(svg('line', { x1: padL, x2: W - padR, y1: y, y2: y }));
+      var tick = svg('text', { x: padL - 8, y: y + 4, 'text-anchor': 'end' });
+      tick.textContent = String(t);
+      axis.appendChild(tick);
+    });
+    s.appendChild(grid);
+    var bars = list.map(function (x, i) {
+      var h = (x.count / top) * plotH, left = padL + i * slot + (slot - bw) / 2;
+      var path = svg('path', { 'class': 'bar', d: h > 0 ? column(left, padT + plotH - h, bw, h, 4) : '' });
+      s.appendChild(path);
+      return path;
+    });
+    var last = list.length - 1, marks = last < 2 ? [0, last] : [0, Math.round(last / 2), last];
+    marks.filter(function (v, i, a) { return a.indexOf(v) === i; }).forEach(function (i) {
+      var t = svg('text', { x: padL + i * slot + slot / 2, y: H - 8, 'text-anchor': i === 0 ? 'start' : i === last ? 'end' : 'middle' });
+      t.textContent = i === last ? (b.unit === 'hour' ? 'Now' : b.unit === 'day' ? 'Today' : 'This month') : bucketName(b.unit, list[i].from, false);
+      axis.appendChild(t);
+    });
+    if (max > 0) {
+      var peak = list.map(function (x) { return x.count; }).lastIndexOf(max), px = padL + peak * slot + slot / 2;
+      var top2 = svg('text', { 'class': 'peak', x: Math.min(Math.max(px, padL + 10), W - padR - 10), y: padT + plotH - (max / top) * plotH - 7, 'text-anchor': 'middle' });
+      top2.textContent = String(max);
+      s.appendChild(top2);
+    } else {
+      var none = svg('text', { 'class': 'peak', x: padL + plotW / 2, y: padT + plotH / 2, 'text-anchor': 'middle' });
+      none.textContent = have.times.length ? 'No completed sales ' + r.word : 'No completed sales yet';
+      s.appendChild(none);
+    }
+    s.appendChild(axis);
+    box.insertBefore(s, $('lktip'));
+    state.chart = { sig: sig, index: -1, slot: slot, padL: padL, padT: padT, plotH: plotH, top: top, W: W, bars: bars, list: list, unit: b.unit };
+  }
+  function showBar(i, announce) {
+    var c = state.chart;
+    if (!c || !c.list.length) return;
+    i = Math.max(0, Math.min(c.list.length - 1, i));
+    c.bars.forEach(function (p, n) { p.classList.toggle('on', n === i); });
+    c.index = i;
+    var x = c.list[i], tip = $('lktip'), box = $('lkchart'), line = el('div');
+    line.append(el('span', 'k'), el('b', null, Number(x.count).toLocaleString('en-GB')), x.count === 1 ? ' completed sale' : ' completed sales');
+    tip.replaceChildren(el('span', 'd', bucketName(c.unit, x.from, true)), line);
+    tip.hidden = false;
+    var scale = box.clientWidth / c.W, mid = (c.padL + i * c.slot + c.slot / 2) * scale;
+    tip.style.left = Math.min(Math.max(0, mid - tip.offsetWidth / 2), box.clientWidth - tip.offsetWidth) + 'px';
+    tip.style.top = Math.max(0, (c.padT + c.plotH - (x.count / c.top) * c.plotH) * scale - tip.offsetHeight - 10) + 'px';
+    if (announce) $('lkstatsay').textContent = bucketName(c.unit, x.from, true) + ': ' + sales(x.count) + '.';
+  }
+  function hideBar() {
+    var c = state.chart;
+    if (!c || doc.activeElement === $('lkchart')) return;
+    $('lktip').hidden = true;
+    c.bars.forEach(function (p) { p.classList.remove('on'); });
+    c.index = -1;
+  }
+  function bootStats() {
+    var box = $('lkchart');
+    doc.querySelectorAll('#lkranges button').forEach(function (x) {
+      x.addEventListener('click', function () { state.range = x.getAttribute('data-r'); $('lkstatsay').textContent = ''; drawStats(); });
+    });
+    function at(e) {
+      var c = state.chart;
+      if (!c) return;
+      var r = box.getBoundingClientRect(), px = (e.clientX - r.left) * (c.W / (r.width || 1));
+      showBar(Math.floor((px - c.padL) / c.slot), false);
+    }
+    box.addEventListener('pointermove', at);
+    box.addEventListener('pointerdown', at);
+    box.addEventListener('pointerleave', hideBar);
+    box.addEventListener('blur', function () { root.setTimeout(hideBar, 0); });
+    box.addEventListener('focus', function () { var c = state.chart; if (c && c.index < 0) showBar(c.list.length - 1, true); });
+    box.addEventListener('keydown', function (e) {
+      var c = state.chart, to = null;
+      if (!c) return;
+      if (e.key === 'ArrowLeft') to = (c.index < 0 ? c.list.length : c.index) - 1;
+      if (e.key === 'ArrowRight') to = c.index + 1;
+      if (e.key === 'Home') to = 0;
+      if (e.key === 'End') to = c.list.length - 1;
+      if (to === null) return;
+      e.preventDefault();
+      showBar(to, true);
+    });
+    var wait = 0;
+    root.addEventListener('resize', function () { root.clearTimeout(wait); wait = root.setTimeout(function () { if (state.tab === 'stats' && state.sales) drawStats(); }, 150); });
   }
 
   /* ----- the buy message: its wording is the owner's, set here ----- */
@@ -279,6 +472,7 @@
       e.preventDefault();
       act({ action: 'manager', user: $('lkallowuser').value.trim(), see: true, grant: $('lkallowgrant').checked, manage: $('lkallowmanage').checked }, function () { $('lkallow').reset(); });
     });
+    bootStats();
     load(false);
     // Only site admins have an admin panel to go back to.
     root.fetch('/api/me', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) { $('lkback').hidden = !d.admin; }, function () {});

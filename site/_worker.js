@@ -619,6 +619,57 @@ async function keysApi(request, c, url, secure, s) {
   return botAnswer(res) || json(res.data);
 }
 
+// Completed Breach Plus sales, for the graph on /admin-keys. The bot tells the site about a sale only once it's complete (paid, approved
+// and the key delivered), with the shared key that only the bot and this site hold. All that's kept is the order number and when it
+// happened, in the site's own database, so nothing here says who bought or what they paid. Each order number counts once.
+const SALE_REF = /^BRP-\d{6,12}$/;
+const salesPrepared = new WeakMap();
+async function salesDb(env) {
+  const db = database(env);
+  if (!db) return null;
+  if (!salesPrepared.has(db)) {
+    const p = db.prepare('CREATE TABLE IF NOT EXISTS breach_sales (ref TEXT PRIMARY KEY, at INTEGER NOT NULL)').run();
+    salesPrepared.set(db, p);
+    p.catch(() => salesPrepared.delete(db));
+  }
+  await salesPrepared.get(db);
+  return db;
+}
+async function salesHook(request, env, c) {
+  // Without the bot's key this address doesn't exist.
+  if (!c.botApiKey || !safeEqual(String(request.headers.get('x-api-key') || ''), c.botApiKey)) return json({ error: 'not_found' }, 404);
+  if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+  const body = await readJson(request, 20000);
+  const list = body && Array.isArray(body.sales) ? body.sales : null;
+  if (!list || !list.length || list.length > 200) return json({ error: 'bad_request' }, 400);
+  const latest = Math.floor(Date.now() / 1000) + 300;
+  const sales = list.filter((x) => x && typeof x.ref === 'string' && SALE_REF.test(x.ref) && Number.isSafeInteger(x.at) && x.at >= 1600000000 && x.at <= latest);
+  try {
+    const db = await salesDb(env);
+    if (!db) return json({ error: 'no_database' }, 503);
+    if (sales.length) await db.batch(sales.map((x) => db.prepare('INSERT OR IGNORE INTO breach_sales (ref, at) VALUES (?, ?)').bind(x.ref, x.at)));
+  } catch {
+    return json({ error: 'database_error' }, 503);         // the bot sends them again later
+  }
+  return json({ ok: true, saved: sales.length });
+}
+// The graph's numbers: only when each sale completed, for the same people the bot lets see the keys page.
+async function salesApi(request, env, c, secure, s) {
+  if (request.method !== 'GET') return json({ error: 'not_found' }, 404);
+  if (!s.session) return json({ error: 'signed_out' }, 401, [hintCookie(false, secure)]);
+  const { down, allowed } = await keysFor(c, String(s.session.user.id));
+  if (down) return json({ error: 'bot_error' }, 503);
+  if (!allowed) return json({ error: 'not_found' }, 404);
+  try {
+    const db = await salesDb(env);
+    if (!db) return json({ error: 'no_database' }, 503);
+    const rows = await db.prepare('SELECT at FROM breach_sales ORDER BY at LIMIT 50000').all();
+    return json({ sales: (rows.results || []).map((r) => r.at), now: Math.floor(Date.now() / 1000) });
+  } catch {
+    return json({ error: 'database_error' }, 503);
+  }
+}
+
 async function keysPage(request, env, ctx, c, url, secure, s) {
   if (!s.account) return withSecurity(redirect('/login?back=/admin-keys', [hintCookie(false, secure)]));
   const { down, allowed } = s.session ? await keysFor(c, String(s.session.user.id)) : { allowed: false };
@@ -4325,6 +4376,7 @@ export default {
       if (BREACH_PATH.test(path)) return withSecurity(await breachProxy(request, c, url));
       if (path === '/api/paypal/webhook') return withSecurity(await paypalHook(request, c));
       if (path === '/api/padloom/report') return withSecurity(await padloomReport(request, env, c));
+      if (path === '/api/breach-sales') return withSecurity(await salesHook(request, env, c));
 
       const site = await loadSite(env);
       applyAdmins(c, site);
@@ -4339,6 +4391,7 @@ export default {
       if (path === '/api/stripe/webhook' && request.method === 'POST') return withSecurity(await stripeWebhook(request, env, c));
       if (path === '/api/paypal/webhook' && request.method === 'POST') return withSecurity(await paypalWebhook(request, env, c));
       if (path === '/api/admin/keys') return withSecurity(await keysApi(request, c, url, secure, s));
+      if (path === '/api/admin/keys/sales') return withSecurity(await salesApi(request, env, c, secure, s));
       if (path === '/api/admin/padloom') return withSecurity(await padloomApi(request, c, url, secure, s));
       if (path.startsWith('/api/admin/')) return withSecurity(await adminApi(request, env, c, url, secure, s));
       if (s.down && !admin && path !== '/api/me') {
