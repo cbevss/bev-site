@@ -537,6 +537,12 @@ Good fit for: anyone looking for a free all-in-one Discord bot, an alternative t
   - Setting: Stop people giving roles they have themselves. Someone with Manage Roles can't give another member any role they have themselves, so staff can't make more staff. The server owner and BEV still can.
   - Setting: What happens to whoever gave it. Timeouts and removing roles don't work on admins or on people whose role is above BEV's; BEV says so in the log when that happens. Choices: Just take the role back, Take it back and DM them why, Take it back and time them out for 10 minutes, Take it back and remove their roles that can manage roles.
   - Setting: DM the server owner when it happens.
+- Anti-Mention Filter: Stops members pinging @everyone, @here or roles. Pick the roles and members who may still do it; anyone else has their message removed. Discord sends a ping the moment it's posted, so BEV removes the message straight after: to stop pings going out at all, also take Discord's Mention @everyone, @here and All Roles permission away from your roles. Page: https://bevbotdiscord.com/features/anti-mention
+  - Setting: What to block. Choices: @everyone, @here, Role mentions.
+  - Setting: Roles that may mention. Members with any of these roles can mention @everyone, @here and roles. Admins always can.
+  - Setting: Members who may mention. These members can mention @everyone, @here and roles, whatever roles they have.
+  - Setting: When someone else does it. Choices: Delete the message, Delete and warn them, Delete and time out for 10 minutes.
+  - Setting: Channels where mentions are fine. Mentions are never removed here.
 
 ## Dashboard tools
 
